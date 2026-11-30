@@ -9,6 +9,16 @@ namespace {
 
 enum Pixel : quint8 { Paper, Unchanged, Removed, Added };
 
+// Dark pixels are ink, and so is saturated color on pale paper: a yellow
+// revision cloud is light in luminance and would otherwise vanish.
+bool isInk(QRgb pixel) {
+    if (qGray(pixel) < Compare::inkThreshold)
+        return true;
+    const int r = qRed(pixel), g = qGreen(pixel), b = qBlue(pixel);
+    const int maxC = std::max({r, g, b}), minC = std::min({r, g, b});
+    return maxC - minC > 40 && maxC > 140;
+}
+
 // One byte per pixel: 1 where there's ink.
 std::vector<quint8> inkMask(const QImage &image) {
     const int width = image.width(), height = image.height();
@@ -17,7 +27,7 @@ std::vector<quint8> inkMask(const QImage &image) {
         const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
         quint8 *out = mask.data() + size_t(y) * width;
         for (int x = 0; x < width; ++x)
-            out[x] = qGray(line[x]) < Compare::inkThreshold;
+            out[x] = isInk(line[x]);
     }
     return mask;
 }

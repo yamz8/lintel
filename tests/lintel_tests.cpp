@@ -1,8 +1,17 @@
+#include <QColor>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QMap>
 #include <QPainter>
 #include <QPdfDocument>
 #include <QPdfWriter>
+#include <QProcess>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -16,6 +25,132 @@
 #include "filepicker.h"
 #include "theme.h"
 #include "translator.h"
+
+namespace {
+
+// Every text the sources hand to qsTr() or tr(), and whether a call passes a
+// count. Comments and preprocessor lines are skipped, so a string in a comment
+// is not a catalog entry.
+QMap<QString, bool> translatables(const QString &folder, QStringList *problems) {
+    QMap<QString, bool> found;
+    for (const QFileInfo &info : QDir(folder).entryInfoList({"*.qml", "*.cpp", "*.h"}, QDir::Files)) {
+        QFile file(info.filePath());
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        const QString code = QString::fromUtf8(file.readAll());
+        qsizetype i = 0;
+        auto literal = [&](QString *text) {
+            const QChar quote = code[i++];
+            for (; i < code.size() && code[i] != quote; ++i) {
+                if (code[i] == '\\' && i + 1 < code.size()) {
+                    const QChar escaped = code[++i];
+                    const int digits = escaped == 'u' ? 4 : escaped == 'x' ? 2 : 0;
+                    bool hex = false;
+                    const ushort unit = code.mid(i + 1, digits).toUShort(&hex, 16);
+                    if (digits && hex) {
+                        *text += QChar(unit);
+                        i += digits;
+                    } else {
+                        *text += escaped == 'n' ? QChar('\n') : escaped == 't' ? QChar('\t') : escaped;
+                    }
+                } else {
+                    *text += code[i];
+                }
+            }
+            ++i;
+        };
+        auto skipSpace = [&] {
+            while (i < code.size() && code[i].isSpace())
+                ++i;
+        };
+        while (i < code.size()) {
+            const QChar c = code[i];
+            if (c == '#') {
+                i = code.indexOf('\n', i);
+                if (i < 0)
+                    break;
+            } else if (code.mid(i, 2) == "//") {
+                i = code.indexOf('\n', i);
+                if (i < 0)
+                    break;
+            } else if (code.mid(i, 2) == "/*") {
+                i = code.indexOf("*/", i + 2);
+                if (i < 0)
+                    break;
+                i += 2;
+            } else if (c == '"' || c == '\'') {
+                QString skipped;
+                literal(&skipped);
+            } else if (c.isLetter() || c == '_') {
+                const qsizetype start = i;
+                while (i < code.size() && (code[i].isLetterOrNumber() || code[i] == '_'))
+                    ++i;
+                const QString word = code.mid(start, i - start);
+                skipSpace();
+                const bool qualified = word == "translate" && start >= 18
+                    && code.mid(start - 18, 18) == "QCoreApplication::";
+                if ((word != "qsTr" && word != "tr" && !qualified) || i >= code.size() || code[i] != '(')
+                    continue;
+                ++i;
+                skipSpace();
+                // QCoreApplication::translate("Context", "text") — skip the context.
+                if (qualified) {
+                    if (i >= code.size() || (code[i] != '"' && code[i] != '\'')) {
+                        *problems << info.fileName() + ": not a literal: " + code.mid(start, 40);
+                        continue;
+                    }
+                    QString context;
+                    literal(&context);
+                    skipSpace();
+                    if (i < code.size() && code[i] == ',') {
+                        ++i;
+                        skipSpace();
+                    }
+                }
+                if (i >= code.size() || (code[i] != '"' && code[i] != '\'')) {
+                    *problems << info.fileName() + ": not a literal: " + code.mid(start, 40);
+                    continue;
+                }
+                QString text;
+                do {
+                    literal(&text);
+                    skipSpace();
+                } while (i < code.size() && code[i] == '"');
+                int depth = 0, commas = 0;
+                while (i < code.size()) {
+                    const QChar d = code[i];
+                    if (d == '"' || d == '\'') {
+                        QString skipped;
+                        literal(&skipped);
+                        continue;
+                    }
+                    if (d == '(' || d == '[' || d == '{')
+                        ++depth;
+                    else if ((d == ')' || d == ']' || d == '}') && depth-- == 0)
+                        break;
+                    else if (d == ',' && depth == 0)
+                        ++commas;
+                    ++i;
+                }
+                found[text] = found.value(text) || commas >= 2;
+            } else {
+                ++i;
+            }
+        }
+    }
+    return found;
+}
+
+QStringList placeholders(const QString &text) {
+    static const QRegularExpression placeholder("%L?(?:[1-9][0-9]?|n)");
+    QStringList found;
+    for (auto it = placeholder.globalMatch(text); it.hasNext();)
+        found << it.next().captured();
+    found.sort();
+    return found;
+}
+
+} // namespace
 
 // Hands back a chosen file instead of showing the portal's dialog.
 class FakePicker : public FilePicker {
@@ -60,6 +195,18 @@ private slots:
         QVERIFY(unchanged.red() == unchanged.green() && unchanged.green() == unchanged.blue());
         QVERIFY(unchanged.red() > 100 && unchanged.red() < 200);
         QCOMPARE(QColor(result.pixel(0, 0)), QColor(Qt::white));
+    }
+
+    void overlayTreatsYellowAsInk()
+    {
+        QImage older(8, 8, QImage::Format_RGB32), newer(8, 8, QImage::Format_RGB32);
+        older.fill(Qt::white);
+        newer.fill(Qt::white);
+        newer.setPixel(3, 3, qRgb(255, 255, 0));
+        QCOMPARE(QColor(Compare::overlay(older, newer).pixel(3, 3)), Compare::addedColor);
+        // A warm paper tint is not a mark.
+        newer.setPixel(1, 1, qRgb(250, 248, 245));
+        QVERIFY(QColor(Compare::overlay(older, newer).pixel(1, 1)) != Compare::addedColor);
     }
 
     void overlayToleratesOnePixelShifts()
@@ -194,6 +341,18 @@ private slots:
         QCOMPARE(Backend::matchSheets({"", "", ""}, {"", ""}), QVector<int>({0, 1, -1}));
         // Plain page numbers say nothing about which sheet a page is.
         QCOMPARE(Backend::matchSheets({"1", "2"}, {"1", "2", "3"}), QVector<int>({0, 1}));
+    }
+
+    void sheetsMatchIgnoringCaseAndUnlabeledPages()
+    {
+        QCOMPARE(Backend::matchSheets({" a-101 ", "A-102"}, {"A-101", "a-102"}), QVector<int>({0, 1}));
+        // An unlabeled print still lines up with a labeled set, by position.
+        QCOMPARE(Backend::matchSheets({"", ""}, {"A-101", "A-102"}), QVector<int>({0, 1}));
+        QCOMPARE(Backend::matchSheets({"1", "2"}, {"A-101", "A-102"}), QVector<int>({0, 1}));
+        // A real label that isn't in the other set stays unmatched.
+        QCOMPARE(Backend::matchSheets({"A-999"}, {"A-101"}), QVector<int>({-1}));
+        // Position fallback doesn't steal a page already paired by label.
+        QCOMPARE(Backend::matchSheets({"A-102", ""}, {"A-101", "A-102"}), QVector<int>({1, -1}));
     }
 
     void renderSizeKeepsAspectAndCaps()
@@ -340,12 +499,37 @@ private slots:
 
         picker.next = QUrl::fromLocalFile(writeSet(dir.filePath("rev1.pdf"), 2));
         backend.openDrawingSet();
-        QCOMPARE(backend.fileName(), QString("rev1.pdf"));
+        QTRY_COMPARE(backend.fileName(), QString("rev1.pdf"));
 
         picker.next = QUrl::fromLocalFile(dir.filePath("rev0.pdf"));
         backend.openPrevious();
-        QCOMPARE(backend.previousFileName(), QString("rev0.pdf"));
+        QTRY_COMPARE(backend.previousFileName(), QString("rev0.pdf"));
         QCOMPARE(backend.fileName(), QString("rev1.pdf"));
+    }
+
+    void openFileAsksForAPassword()
+    {
+        QTemporaryDir dir;
+        const QString plain = writeSet(dir.filePath("plain.pdf"), 1);
+        const QString locked = dir.filePath("locked.pdf");
+        QProcess qpdf;
+        qpdf.start("qpdf", {"--encrypt", "secret", "owner", "256", "--", plain, locked});
+        QVERIFY(qpdf.waitForFinished(10000));
+        QCOMPARE(qpdf.exitCode(), 0);
+
+        Backend backend;
+        backend.openFile(QUrl::fromLocalFile(locked));
+        QTRY_VERIFY(backend.passwordPrompt());
+        QCOMPARE(backend.sheetCount(), 0);
+
+        backend.submitPassword("nope");
+        QTRY_VERIFY(backend.passwordPrompt());
+        QCOMPARE(backend.sheetCount(), 0);
+
+        backend.submitPassword("secret");
+        QTRY_COMPARE(backend.sheetCount(), 1);
+        QVERIFY(!backend.passwordPrompt());
+        QCOMPARE(backend.fileName(), QString("locked.pdf"));
     }
 
     void renderCommandWritesAPng()
@@ -441,6 +625,19 @@ private slots:
         QCOMPARE(markups.hitTest(0, QPointF(200, 150), 5), -1);  // inside a cloud pans
         QCOMPARE(markups.hitTest(0, QPointF(200, 503), 5), arrow);
         QCOMPARE(markups.hitTest(0, QPointF(200, 520), 5), -1);
+
+        const int note = markups.add(0, "text", {QPointF(100, 100)}, "REVISION NOTE HERE.");
+        const QSizeF sheet(2592, 1728);
+        const Markup written = markups.forSheet(0).last();
+        const QRectF box = MarkupPainter::bounds(written, {}, sheet);
+        // Zoomed in, the slop is a point or two, but the words are still the target.
+        QCOMPARE(markups.hitTest(0, box.center(), 1.5, sheet), note);
+        QCOMPARE(markups.hitTest(0, QPointF(900, 400), 1.5, sheet), -1);
+
+        markups.move(0, cloud, 5000, 5000, QSizeF(400, 300));
+        const Markup moved = markups.forSheet(0).first();
+        QVERIFY(moved.points[0].x() <= 400 && moved.points[0].y() <= 300);
+        QVERIFY(moved.points[1].x() <= 400 && moved.points[1].y() <= 300);
     }
 
     void lengthsParseAndFormat()
@@ -450,6 +647,10 @@ private slots:
         QCOMPARE(Markups::parseLength("12'", "ft"), 12.0);
         QCOMPARE(Markups::parseLength("18\"", "ft"), 1.5);
         QCOMPARE(Markups::parseLength("12.5", "ft"), 12.5);
+        QCOMPARE(Markups::parseLength("12'-6 1/2\"", "ft"), 12.5 + 0.5 / 12);
+        QCOMPARE(Markups::parseLength("6-1/2\"", "ft"), 6.5 / 12);
+        QCOMPARE(Markups::parseLength("1/2\"", "ft"), 0.5 / 12);
+        QCOMPARE(Markups::parseLength("10'-0 1/4\"", "ft"), 10 + 0.25 / 12);
         QCOMPARE(Markups::parseLength("3,2", "m"), 3.2);
         QCOMPARE(Markups::parseLength("3.2 m", "m"), 3.2);
         QCOMPARE(Markups::parseLength(QString::fromUtf8("۱۲٫۵"), "ft"), 12.5);
@@ -459,6 +660,7 @@ private slots:
 
         const SheetScale eighth{9, "ft", "1/8\" = 1'-0\""};  // 1/8 inch per foot
         QCOMPARE(Markups::formatLength(eighth, 9 * 12.5), QString("12'-6\""));
+        QCOMPARE(Markups::formatLength(eighth, 9 * (12 + 6.5 / 12)), QString("12'-6 1/2\""));
         QCOMPARE(Markups::formatLength(SheetScale(), 100), QString("No scale"));
 
         QTemporaryDir dir;
@@ -579,33 +781,56 @@ private slots:
     {
         QTemporaryDir dir;
         Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QString("#FFD60A"));
-        QCOMPARE(theme.accentForeground(), QString("black"));
+        QCOMPARE(theme.accent(), QColor("#FFD60A"));
+        QCOMPARE(theme.accentForeground(), QColor("black"));
+        QCOMPARE(theme.background(), QColor("#0e0e10"));
+        QVERIFY(!theme.light());
+        QCOMPARE(theme.radius(), 0);
     }
 
-    void themeReadsAccent()
+    void themeReadsThePalette()
     {
         QTemporaryDir dir;
         QDir(dir.path()).mkpath("theme");
-        write(dir.path() + "/theme/colors.toml", "accent = \"#112233\"\n");
+        write(dir.path() + "/theme/colors.toml", "mode = \"light\"\n"
+                                                 "accent = \"#112233\"\n"
+                                                 "bg = #fafafa # paper\n"
+                                                 "foreground = '#202020'\n"
+                                                 "color1 = \"#aa0000\"\n");
 
         Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QString("#112233"));
-        QCOMPARE(theme.accentForeground(), QString("white"));
+        QCOMPARE(theme.accent(), QColor("#112233"));
+        QCOMPARE(theme.accentForeground(), QColor("white"));
+        QCOMPARE(theme.background(), QColor("#fafafa"));
+        QCOMPARE(theme.foreground(), QColor("#202020"));
+        QCOMPARE(theme.colors().value("red").value<QColor>(), QColor("#aa0000"));
+        QVERIFY(theme.light());
     }
 
-    void themeFollowsHyprlandRounding()
+    void themeAsksHyprlandAgainOnlyWhenItReloads()
     {
-        QTemporaryDir dir;
-        const QString response = dir.filePath("response.json"), command = dir.filePath("hyprctl");
-        write(command, "#!/bin/sh\ncat '" + response.toUtf8() + "'\n");
+        QTemporaryDir dir, hypr;
+        const QString command = hypr.filePath("hyprctl");
+        const QString response = hypr.filePath("response.json");
+        write(command, "#!/bin/sh\necho >> '" + hypr.filePath("calls").toUtf8() + "'\ncat '" + response.toUtf8() + "'\n");
         QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        write(response, "{\"int\":0}");
+        write(response, "{\"int\":4}");
+        QLocalServer events;
+        QVERIFY(events.listen(hypr.filePath("events.sock")));
 
-        Theme theme(dir.path(), nullptr, command);
-        QCOMPARE(theme.radius(), 0);
-        write(response, "{\"int\":6}");
-        QTRY_COMPARE(theme.radius(), 6);
+        Theme theme(dir.path(), nullptr, command, events.fullServerName());
+        QTRY_VERIFY(events.hasPendingConnections());
+        QLocalSocket *socket = events.nextPendingConnection();
+        QTRY_COMPARE(theme.radius(), 4);
+
+        write(response, "{\"int\":10}");
+        socket->write("activewindow>>kitty,~\nconfigrel");
+        socket->flush();
+        QTest::qWait(100);
+        QCOMPARE(theme.radius(), 4);
+        socket->write("oaded>>\n");
+        socket->flush();
+        QTRY_COMPARE(theme.radius(), 10);
     }
 
     void translatorFallsBackToEnglish()
@@ -647,21 +872,55 @@ private slots:
 
     void shippedCatalogsCoverTheSameStrings()
     {
-        // Every shipped language translates the same strings, so adding a
-        // string to one catalog and forgetting another fails here.
+        // en.json lists exactly the strings the sources translate, and every
+        // other catalog translates those and nothing else.
         const QDir catalogs(QFINDTESTDATA("../src/i18n"));
+        const QDir sources(QFileInfo(catalogs.absolutePath()).dir().absolutePath());
+        QStringList problems;
+        const QMap<QString, bool> strings = translatables(sources.absolutePath(), &problems);
+        QVERIFY2(problems.isEmpty(), qPrintable(problems.join("\n")));
+        QVERIFY(strings.size() > 100);
+
+        QFile english(catalogs.filePath("en.json"));
+        QVERIFY(english.open(QIODevice::ReadOnly));
+        const QJsonObject en = QJsonDocument::fromJson(english.readAll()).object();
+        QStringList missing, extra;
+        for (auto it = strings.begin(); it != strings.end(); ++it)
+            if (!en.contains(it.key()))
+                missing << it.key();
+        for (const QString &key : en.keys())
+            if (!strings.contains(key))
+                extra << key;
+        QVERIFY2(missing.isEmpty() && extra.isEmpty(),
+                 qPrintable("missing from en.json: " + missing.join(", ") + "\nextra: " + extra.join(", ")));
+        for (auto it = strings.begin(); it != strings.end(); ++it) {
+            if (!it.value())
+                continue;
+            const QJsonObject forms = en.value(it.key()).toObject();
+            QVERIFY2(forms.contains("other"), qPrintable(it.key()));
+            QCOMPARE(placeholders(forms.value("other").toString()), placeholders(it.key()));
+        }
+
         const QStringList files = catalogs.entryList({"*.json"}, QDir::Files);
         QVERIFY(files.size() >= 50);
-        auto keysOf = [&](const QString &file) {
+        const QStringList keys = en.keys();
+        for (const QString &file : files) {
+            if (file == "en.json")
+                continue;
             QFile catalog(catalogs.filePath(file));
-            return catalog.open(QIODevice::ReadOnly)
-                ? QJsonDocument::fromJson(catalog.readAll()).object().keys() : QStringList();
-        };
-        const QStringList keys = keysOf("da.json");
-        QVERIFY(keys.size() > 100);
-        for (const QString &file : files)
-            if (file != "en.json")
-                QVERIFY2(keysOf(file) == keys, qPrintable(file));
+            QVERIFY(catalog.open(QIODevice::ReadOnly));
+            const QJsonObject object = QJsonDocument::fromJson(catalog.readAll()).object();
+            QVERIFY2(object.keys() == keys, qPrintable(file));
+            for (auto it = strings.begin(); it != strings.end(); ++it) {
+                const QString translation = object.value(it.key()).isString()
+                    ? object.value(it.key()).toString()
+                    : object.value(it.key()).toObject().value("other").toString();
+                QVERIFY2(!translation.isEmpty(), qPrintable(file + ": " + it.key()));
+                QCOMPARE(placeholders(translation), placeholders(it.key()));
+                if (it.value())
+                    QVERIFY2(object.value(it.key()).toObject().contains("other"), qPrintable(file + ": " + it.key()));
+            }
+        }
     }
 
 private:

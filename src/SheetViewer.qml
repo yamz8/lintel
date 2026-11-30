@@ -121,7 +121,8 @@ Item {
 
     Connections {
         target: backend
-        function onSheetChanged() { Qt.callLater(viewer.fit) }
+        // Sheet changes are fitted by the window, which then zooms to a
+        // pending change. Fitting here too would undo that zoom.
         function onDocumentsChanged() { Qt.callLater(viewer.fit) }
     }
 
@@ -273,7 +274,7 @@ Item {
         cursorShape: viewer.tool !== "pan" ? Qt.CrossCursor : overMarkup ? Qt.PointingHandCursor : Qt.ArrowCursor
 
         function hitAt(mouse) {
-            return markupSet.hitTest(backend.sheet, viewer.toSheet(mouse.x, mouse.y), 8 / viewer.pixelsPerPoint)
+            return markupSet.hitTest(backend.sheet, viewer.toSheet(mouse.x, mouse.y), 8 / viewer.pixelsPerPoint, viewer.points)
         }
 
         onPressed: (mouse) => {
@@ -309,7 +310,7 @@ Item {
         }
         onReleased: {
             if (moving) {
-                markupSet.move(backend.sheet, viewer.selectedMarkup, layer.moveOffset.x, layer.moveOffset.y)
+                markupSet.move(backend.sheet, viewer.selectedMarkup, layer.moveOffset.x, layer.moveOffset.y, viewer.points)
             } else if (layer.draft.points) {
                 const points = layer.draft.points
                 if (viewer.tool === "calibrate") {
@@ -337,7 +338,7 @@ Item {
         property point sheetPoint
         padding: 6
         Material.roundedScale: theme.radius
-        background: Rectangle { color: "#17171a"; radius: Math.min(6, theme.radius); border.color: theme.accent }
+        background: Rectangle { color: theme.colors.dark_background; radius: Math.min(6, theme.radius); border.color: theme.accent }
         onOpened: {
             noteField.text = ""
             noteField.forceActiveFocus()

@@ -128,5 +128,11 @@
   "View and compare": "보기 및 비교",
   "Wheel": "휠",
   "Zoom at the pointer": "포인터 위치에서 확대/축소",
-  "Zoom in and out": "확대/축소"
+  "Zoom in and out": "확대/축소",
+  "Arrows": "화살표",
+  "Opening…": "여는 중…",
+  "Password": "암호",
+  "Pinch": "핀치",
+  "This PDF is password protected.": "이 PDF는 암호로 보호되어 있습니다.",
+  "This replaces the scale already set on other sheets.": "다른 시트에 이미 설정된 축척을 바꿉니다."
 }

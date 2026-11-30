@@ -5,22 +5,26 @@
   "%n changed": {
     "one": "%n змінений",
     "few": "%n змінені",
-    "many": "%n змінених"
+    "many": "%n змінених",
+    "other": "%n змінених"
   },
   "%n changes": {
     "one": "%n зміна",
     "few": "%n зміни",
-    "many": "%n змін"
+    "many": "%n змін",
+    "other": "%n змін"
   },
   "%n new": {
     "one": "%n новий",
     "few": "%n нові",
-    "many": "%n нових"
+    "many": "%n нових",
+    "other": "%n нових"
   },
   "%n removed": {
     "one": "%n вилучений",
     "few": "%n вилучені",
-    "many": "%n вилучених"
+    "many": "%n вилучених",
+    "other": "%n вилучених"
   },
   "A fast viewer for construction drawing sets.": "Швидкий переглядач комплектів будівельних креслень.",
   "Added": "Додано",
@@ -136,5 +140,11 @@
   "View and compare": "Перегляд і порівняння",
   "Wheel": "Коліщатко",
   "Zoom at the pointer": "Масштабування біля вказівника",
-  "Zoom in and out": "Збільшити та зменшити"
+  "Zoom in and out": "Збільшити та зменшити",
+  "Arrows": "Стрілки",
+  "Opening…": "Відкриття…",
+  "Password": "Пароль",
+  "Pinch": "Щипок",
+  "This PDF is password protected.": "Цей PDF захищено паролем.",
+  "This replaces the scale already set on other sheets.": "Це замінить масштаб, уже заданий на інших аркушах."
 }

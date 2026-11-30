@@ -148,5 +148,11 @@
   "View and compare": "العرض والمقارنة",
   "Wheel": "العجلة",
   "Zoom at the pointer": "التكبير عند المؤشر",
-  "Zoom in and out": "التكبير والتصغير"
+  "Zoom in and out": "التكبير والتصغير",
+  "Arrows": "أسهم",
+  "Opening…": "جارٍ الفتح…",
+  "Password": "كلمة السر",
+  "Pinch": "قرص",
+  "This PDF is password protected.": "ملف PDF هذا محمي بكلمة سر.",
+  "This replaces the scale already set on other sheets.": "هذا يستبدل المقياس المضبوط مسبقًا على اللوحات الأخرى."
 }

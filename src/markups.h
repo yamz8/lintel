@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QPointF>
+#include <QSizeF>
 #include <QVariantList>
 #include <QVector>
 
@@ -37,8 +38,9 @@ class Markups : public QObject {
 public:
     explicit Markups(const QString &storageDirectory = {}, QObject *parent = nullptr);
 
-    // Loads what's stored for this PDF; an empty path closes.
-    bool open(const QString &pdfPath, int sheetCount);
+    // Loads what's stored for this PDF; an empty path closes. contentHash, when
+// set, is the file's SHA-256 already computed off the GUI thread.
+    bool open(const QString &pdfPath, int sheetCount, const QByteArray &contentHash = {});
     QString storagePath() const { return m_storagePath; }
 
     int revision() const { return m_revision; }
@@ -51,9 +53,12 @@ public:
 
     Q_INVOKABLE int add(int sheet, const QString &type, const QVariantList &points, const QString &text = {});
     Q_INVOKABLE void remove(int sheet, int id);
-    Q_INVOKABLE void move(int sheet, int id, qreal dx, qreal dy);
+    // Moves a markup, keeping it on the sheet when sheetSize is set so it can
+    // still be picked.
+    Q_INVOKABLE void move(int sheet, int id, qreal dx, qreal dy, const QSizeF &sheetSize = {});
     // The topmost markup within tolerance points of the point, or -1.
-    Q_INVOKABLE int hitTest(int sheet, const QPointF &point, qreal tolerance) const;
+    // sheetSize is the page in points, so text and clouds are hit as drawn.
+    Q_INVOKABLE int hitTest(int sheet, const QPointF &point, qreal tolerance, const QSizeF &sheetSize = {}) const;
     Q_INVOKABLE int count(int sheet) const { return int(m_sheets.value(sheet).size()); }
     Q_INVOKABLE QList<int> markedSheets() const;
     Q_INVOKABLE void undo();
@@ -63,7 +68,10 @@ public:
     Q_INVOKABLE void setScale(int sheet, double pointsPerUnit, const QString &unit, const QString &label, bool allSheets);
     // Sets the scale from a line of this many points that is length units long.
     Q_INVOKABLE void calibrate(int sheet, qreal points, double length, const QString &unit, bool allSheets);
-    Q_INVOKABLE QString scaleLabel(int sheet) const { return m_scales.value(sheet).label; }
+    Q_INVOKABLE QString scaleLabel(int sheet) const;
+    // How many sheets already have a scale, so the dialog can warn before
+    // replacing them.
+    Q_INVOKABLE int scaledSheetCount() const;
     Q_INVOKABLE QString formatLength(int sheet, qreal points) const;
 
     // A length typed in the unit: 12'-6", 12' 6", 12.5 or 150" in feet;
@@ -72,6 +80,8 @@ public:
     // The common drawing scales, each {label, pointsPerUnit, unit}.
     Q_INVOKABLE static QVariantList presets();
     static QString formatLength(const SheetScale &scale, qreal points);
+    // Stored in place of a translated "Calibrated", so the label follows the language.
+    static QString calibratedLabel();
 
     QJsonObject toJson() const;
     void fromJson(const QJsonObject &object);

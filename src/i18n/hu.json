@@ -132,5 +132,11 @@
   "View and compare": "Megtekintés és összehasonlítás",
   "Wheel": "Görgő",
   "Zoom at the pointer": "Nagyítás a mutatónál",
-  "Zoom in and out": "Nagyítás és kicsinyítés"
+  "Zoom in and out": "Nagyítás és kicsinyítés",
+  "Arrows": "Nyilak",
+  "Opening…": "Megnyitás…",
+  "Password": "Jelszó",
+  "Pinch": "Csippentés",
+  "This PDF is password protected.": "Ez a PDF jelszóval védett.",
+  "This replaces the scale already set on other sheets.": "Ez lecseréli a többi lapon már beállított léptéket."
 }

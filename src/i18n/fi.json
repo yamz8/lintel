@@ -132,5 +132,11 @@
   "View and compare": "Katso ja vertaa",
   "Wheel": "Rulla",
   "Zoom at the pointer": "Zoomaa osoittimen kohdalla",
-  "Zoom in and out": "Lähennä ja loitonna"
+  "Zoom in and out": "Lähennä ja loitonna",
+  "Arrows": "Nuolet",
+  "Opening…": "Avataan…",
+  "Password": "Salasana",
+  "Pinch": "Nipistä",
+  "This PDF is password protected.": "Tämä PDF on salasanasuojattu.",
+  "This replaces the scale already set on other sheets.": "Tämä korvaa muilla piirustuksilla jo asetetun mittakaavan."
 }

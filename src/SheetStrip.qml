@@ -33,7 +33,7 @@ ListView {
             anchors.leftMargin: 8
             anchors.rightMargin: 8
             radius: Math.min(4, theme.radius)
-            color: entry.selected ? Qt.alpha(theme.accent, 0.16) : hover.hovered ? "#1c1c20" : "transparent"
+            color: entry.selected ? Qt.alpha(theme.accent, 0.16) : hover.hovered ? Qt.alpha(theme.foreground, 0.08) : "transparent"
             border.color: entry.selected ? theme.accent : "transparent"
             border.width: 1
         }
@@ -92,7 +92,7 @@ ListView {
             Label {
                 id: label
                 text: backend.generation >= 0 ? backend.sheetLabel(entry.index) : ""
-                color: entry.selected ? theme.accent : "#b8b8c0"
+                color: entry.selected ? theme.accent : theme.colors.muted
                 font.pixelSize: 12
                 elide: Text.ElideMiddle
                 width: Math.min(implicitWidth, entry.width - 70)

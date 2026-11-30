@@ -132,5 +132,11 @@
   "View and compare": "Skoða og bera saman",
   "Wheel": "Hjól",
   "Zoom at the pointer": "Aðdráttur við bendil",
-  "Zoom in and out": "Auka og minnka aðdrátt"
+  "Zoom in and out": "Auka og minnka aðdrátt",
+  "Arrows": "Örvar",
+  "Opening…": "Opnar…",
+  "Password": "Lykilorð",
+  "Pinch": "Klípa",
+  "This PDF is password protected.": "Þessi PDF er varin með lykilorði.",
+  "This replaces the scale already set on other sheets.": "Þetta kemur í stað kvarðans sem þegar er stilltur á öðrum blöðum."
 }

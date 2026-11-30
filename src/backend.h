@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QByteArray>
 #include <QFuture>
+#include <QList>
 #include <QImage>
 #include <QMutex>
 #include <QObject>
@@ -33,6 +35,9 @@ class Backend : public QObject {
     Q_PROPERTY(QSizeF sheetSize READ sheetSize NOTIFY sheetChanged)
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY modeChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    Q_PROPERTY(bool opening READ opening NOTIFY openingChanged)
+    Q_PROPERTY(bool passwordPrompt READ passwordPrompt NOTIFY passwordPromptChanged)
+    Q_PROPERTY(QString passwordFile READ passwordFile NOTIFY passwordPromptChanged)
     Q_PROPERTY(int analysisRevision READ analysisRevision NOTIFY analysisChanged)
     Q_PROPERTY(bool scanning READ scanning NOTIFY analysisChanged)
     Q_PROPERTY(double scanProgress READ scanProgress NOTIFY analysisChanged)
@@ -62,6 +67,11 @@ public:
     QSizeF sheetSize() const { return sizeOf(m_sheet); }
     QString mode() const { return m_mode; }
     QString error() const { return m_error; }
+    bool opening() const { return m_opening; }
+    bool passwordPrompt() const { return m_passwordPrompt; }
+    QString passwordFile() const { return m_passwordFile; }
+    // SHA-256 of the open PDF, when the window already hashed it off the GUI thread.
+    QByteArray contentHash() const { return m_contentHash; }
     int analysisRevision() const { return m_analysisRevision; }
     bool scanning() const { return hasPrevious() && m_analyzed < sheetCount(); }
     double scanProgress() const { return sheetCount() ? double(m_analyzed) / sheetCount() : 0; }
@@ -69,7 +79,7 @@ public:
     int newCount() const;
     int removedCount() const;
     // Labels of the older revision's sheets that the current set doesn't have.
-    QStringList removedSheets() const;
+    Q_INVOKABLE QStringList removedSheets() const;
 
     void setSheet(int sheet);
     void setMode(const QString &mode);
@@ -92,8 +102,15 @@ public:
 
     Q_INVOKABLE void openDrawingSet();
     Q_INVOKABLE void openPrevious();
-    Q_INVOKABLE bool load(const QUrl &url);
-    Q_INVOKABLE bool loadPrevious(const QUrl &url);
+    // Opens on a worker thread so the window stays up. A password-protected
+    // PDF sets passwordPrompt instead of failing; submitPassword retries.
+    Q_INVOKABLE void openFile(const QUrl &url);
+    Q_INVOKABLE void openPreviousFile(const QUrl &url);
+    Q_INVOKABLE void submitPassword(const QString &password);
+    Q_INVOKABLE void dismissPassword();
+    // Synchronous, for the command line and the tests. password may be empty.
+    Q_INVOKABLE bool load(const QUrl &url, const QString &password = {});
+    Q_INVOKABLE bool loadPrevious(const QUrl &url, const QString &password = {});
     Q_INVOKABLE void closePrevious();
     Q_INVOKABLE void nextSheet() { setSheet(m_sheet + 1); }
     Q_INVOKABLE void previousSheetInSet() { setSheet(m_sheet - 1); }
@@ -125,12 +142,20 @@ signals:
     void sheetChanged();
     void modeChanged();
     void errorChanged();
+    void openingChanged();
+    void passwordPromptChanged();
     void analysisChanged();
 
 private:
     enum class Target { Current, Previous };
 
-    bool loadInto(Target target, const QUrl &url);
+    bool loadInto(Target target, const QUrl &url, const QString &password);
+    void beginOpen(Target target, const QUrl &url, const QString &password = {});
+    void applyOpen(Target target, int generation, const QString &path, const QString &password, const QString &name,
+                   const QStringList &labels, const QVector<QSizeF> &sizes, const QByteArray &hash,
+                   QPdfDocument *document, int pdfError, bool needsPassword);
+    void setOpening(bool opening);
+    void setPasswordPrompt(bool prompt, const QString &fileName = {});
     void rematch();
     void startScan();
     void stopScan();
@@ -153,11 +178,24 @@ private:
     int m_alignmentEpoch = 0;
 
     QString m_fileName, m_previousFileName;
-    QString m_filePath;
+    QString m_filePath, m_previousFilePath;
+    QString m_currentPassword, m_previousPassword;
+    QByteArray m_contentHash;
     int m_generation = 0;
     int m_sheet = 0;
     QString m_mode = "current";
     QString m_error;
+    bool m_opening = false;
+    bool m_passwordPrompt = false;
+    QString m_passwordFile;
+    Target m_passwordTarget = Target::Current;
+    QUrl m_passwordUrl;
+    QUrl m_queuedPrevious;
+    QString m_queuedPreviousPassword;
+    int m_openGeneration = 0;
+    QFuture<void> m_open;
+    // Opens superseded by a newer one, still finishing in the background.
+    QList<QFuture<void>> m_retiredOpens;
 
     // Filled in on the GUI thread as the background scan reports each sheet.
     struct Analysis {

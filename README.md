@@ -22,7 +22,8 @@ what changed: removed work in red, added work in green.
 
 - Marks up sheets with revision clouds, arrows, notes, and measurements. Set
   each sheet's scale from the standard architectural and metric scales, or
-  calibrate it by drawing along a dimension you know. Markups save as you
+  calibrate it by drawing along a dimension you know, including fractions
+   such as `12'-6 1/2"`. Markups save as you
   go, with undo, in `~/.local/share/lintel/markups/`, keyed by the PDF's
   contents: the PDF itself is never changed.
 - Exports the set with its markups drawn on (`E`), every sheet or just the
@@ -34,6 +35,7 @@ what changed: removed work in red, added work in green.
 ```sh
 lintel open                                     # then press O, or drop a PDF on the window
 lintel open drawings-rev1.pdf drawings-rev0.pdf # open a set and compare
+lintel sheets set.pdf --password secret         # an encrypted PDF
 ```
 
 ### For scripts and coding agents

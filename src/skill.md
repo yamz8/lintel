@@ -15,9 +15,11 @@ command needs a display, and none changes the PDFs.
 ## Commands
 
 - `lintel sheets <set.pdf> --json` lists each sheet's number, label (A-101,
-  when the PDF labels its pages), and size in inches.
+  when the PDF labels its pages), and size in inches. `--password` opens an
+  encrypted PDF.
 - `lintel compare <new.pdf> <old.pdf> --json` compares two revisions sheet by
-  sheet. Sheets pair up by label, or by position when the PDFs have no labels.
+  sheet. Sheets pair up by label (ignoring case and surrounding space), or by
+  position when a page has no label.
   Each sheet's `status` is `changed`, `unchanged`, or `new`; `changes` lists the
   changed areas as fractions of the sheet (x, y, width, height from the top
   left), in reading order; `aligned` says the old revision was re-plotted

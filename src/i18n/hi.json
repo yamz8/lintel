@@ -132,5 +132,11 @@
   "View and compare": "देखें और तुलना करें",
   "Wheel": "व्हील",
   "Zoom at the pointer": "पॉइंटर पर ज़ूम करें",
-  "Zoom in and out": "ज़ूम इन और आउट"
+  "Zoom in and out": "ज़ूम इन और आउट",
+  "Arrows": "तीर",
+  "Opening…": "खोला जा रहा है…",
+  "Password": "पासवर्ड",
+  "Pinch": "पिंच",
+  "This PDF is password protected.": "यह PDF पासवर्ड से सुरक्षित है।",
+  "This replaces the scale already set on other sheets.": "यह अन्य शीटों पर पहले से सेट पैमाना बदल देगा।"
 }

@@ -136,5 +136,11 @@
   "View and compare": "הצגה והשוואה",
   "Wheel": "גלגלת",
   "Zoom at the pointer": "זום במיקום הסמן",
-  "Zoom in and out": "התקרבות והתרחקות"
+  "Zoom in and out": "התקרבות והתרחקות",
+  "Arrows": "חצים",
+  "Opening…": "פותח…",
+  "Password": "סיסמה",
+  "Pinch": "צביטה",
+  "This PDF is password protected.": "קובץ ה-PDF הזה מוגן בסיסמה.",
+  "This replaces the scale already set on other sheets.": "זה מחליף את קנה המידה שכבר הוגדר בגיליונות האחרים."
 }

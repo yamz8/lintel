@@ -37,7 +37,9 @@ struct Command {
             parser.addPositionalArgument(file, "PDF drawing set", "<" + file + ">");
     }
     void json() { parser.addOption({"json", "Print the result as JSON"}); }
+    void password() { parser.addOption({"password", "Password, if the PDF is encrypted", "password"}); }
     bool wantsJson() const { return parser.isSet("json"); }
+    QString passwordValue() const { return parser.value("password"); }
     QString argument(int index) const { return parser.positionalArguments().value(index); }
 };
 
@@ -45,18 +47,18 @@ QUrl fileUrl(const QString &path) {
     return QUrl::fromUserInput(path, QDir::currentPath(), QUrl::AssumeLocalFile);
 }
 
-bool load(Backend &backend, const QString &path) {
+bool load(Backend &backend, const QString &path, const QString &password = {}) {
     if (path.isEmpty())
         return fail("Name a PDF drawing set."), false;
-    if (!backend.load(fileUrl(path)))
+    if (!backend.load(fileUrl(path), password))
         return fail(backend.error()), false;
     return true;
 }
 
-bool loadPrevious(Backend &backend, const QString &path) {
+bool loadPrevious(Backend &backend, const QString &path, const QString &password = {}) {
     if (path.isEmpty())
         return fail("Name the older revision to compare with."), false;
-    if (!backend.loadPrevious(fileUrl(path)))
+    if (!backend.loadPrevious(fileUrl(path), password))
         return fail(backend.error()), false;
     return true;
 }
@@ -85,9 +87,10 @@ QJsonObject sheetJson(const Backend &backend, int sheet) {
 int sheets(const QStringList &arguments) {
     Command command("sheets", "List the sheets in a drawing set.", {"set"});
     command.json();
+    command.password();
     command.parser.process(arguments);
     Backend backend;
-    if (!load(backend, command.argument(1)))
+    if (!load(backend, command.argument(1), command.passwordValue()))
         return 1;
     QJsonArray list;
     for (int sheet = 0; sheet < backend.sheetCount(); ++sheet)
@@ -110,9 +113,11 @@ int sheets(const QStringList &arguments) {
 int compare(const QStringList &arguments) {
     Command command("compare", "Compare a drawing set with an older revision, sheet by sheet.", {"set", "previous"});
     command.json();
+    command.password();
     command.parser.process(arguments);
     Backend backend;
-    if (!load(backend, command.argument(1)) || !loadPrevious(backend, command.argument(2)))
+    if (!load(backend, command.argument(1), command.passwordValue())
+        || !loadPrevious(backend, command.argument(2), command.passwordValue()))
         return 1;
     backend.waitForScan();
 
@@ -166,6 +171,7 @@ int compare(const QStringList &arguments) {
 int render(const QStringList &arguments) {
     Command command("render", "Render one sheet to PNG: as it is, or overlaid on an older revision.", {"set"});
     command.json();
+    command.password();
     command.parser.addOption({{"s", "sheet"}, "Sheet label (A-101) or number; the first by default", "sheet"});
     command.parser.addOption({"against", "Overlay on this older revision: removed red, added green", "previous"});
     command.parser.addOption({"previous", "With --against, render the older revision's sheet instead"});
@@ -182,10 +188,10 @@ int render(const QStringList &arguments) {
         return fail(QString("The width must be between 16 and %1 pixels.").arg(Backend::maxRenderEdge));
 
     Backend backend;
-    if (!load(backend, command.argument(1)))
+    if (!load(backend, command.argument(1), command.passwordValue()))
         return 1;
     const bool comparing = command.parser.isSet("against");
-    if (comparing && !loadPrevious(backend, command.parser.value("against")))
+    if (comparing && !loadPrevious(backend, command.parser.value("against"), command.passwordValue()))
         return 1;
     if (command.parser.isSet("previous") && !comparing)
         return fail("--previous needs --against.");
@@ -230,9 +236,10 @@ QVector<QSizeF> sheetSizes(const Backend &backend) {
 int markupsCommand(const QStringList &arguments) {
     Command command("markups", "List the markups on a drawing set, made in the Lintel viewer.", {"set"});
     command.json();
+    command.password();
     command.parser.process(arguments);
     Backend backend;
-    if (!load(backend, command.argument(1)))
+    if (!load(backend, command.argument(1), command.passwordValue()))
         return 1;
     Markups markups;
     QObject::connect(&markups, &Markups::failed, [](const QString &message) { print(stderr, message); });
@@ -275,6 +282,7 @@ int markupsCommand(const QStringList &arguments) {
 int exportCommand(const QStringList &arguments) {
     Command command("export", "Export the drawing set with its markups drawn on, as PDF.", {"set"});
     command.json();
+    command.password();
     command.parser.addOption({{"o", "output"}, "PDF to write", "file"});
     command.parser.addOption({"marked-only", "Only the sheets that have markups"});
     command.parser.process(arguments);
@@ -282,7 +290,7 @@ int exportCommand(const QStringList &arguments) {
     if (output.isEmpty())
         return fail("Name the PDF to write with -o.");
     Backend backend;
-    if (!load(backend, command.argument(1)))
+    if (!load(backend, command.argument(1), command.passwordValue()))
         return 1;
     Markups markups;
     markups.open(backend.filePath(), backend.sheetCount());
@@ -351,6 +359,7 @@ QString cliSummary() {
            "  open [set] [previous]             Open the viewer, comparing when given two sets\n\n"
            "Commands that need no display (lintel help <command> for options):\n"
            "  sheets <set>                      List the sheets, with labels and sizes\n"
+           "                                    --password if the PDF is encrypted\n"
            "  compare <set> <previous>          Report which sheets changed, and where\n"
            "  render <set> -o <png>             Render a sheet, or its overlay with --against\n"
            "  markups <set>                     List the markups made in the viewer\n"

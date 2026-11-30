@@ -132,5 +132,11 @@
   "View and compare": "Vaatamine ja võrdlemine",
   "Wheel": "Ratas",
   "Zoom at the pointer": "Suumi kursori kohal",
-  "Zoom in and out": "Suumi sisse ja välja"
+  "Zoom in and out": "Suumi sisse ja välja",
+  "Arrows": "Nooled",
+  "Opening…": "Avamine…",
+  "Password": "Parool",
+  "Pinch": "Näpistus",
+  "This PDF is password protected.": "See PDF on parooliga kaitstud.",
+  "This replaces the scale already set on other sheets.": "See asendab teistel lehtedel juba määratud mõõtkava."
 }

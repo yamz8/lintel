@@ -128,5 +128,11 @@
   "View and compare": "ดูและเปรียบเทียบ",
   "Wheel": "ล้อเลื่อน",
   "Zoom at the pointer": "ซูมที่ตำแหน่งตัวชี้",
-  "Zoom in and out": "ซูมเข้าและออก"
+  "Zoom in and out": "ซูมเข้าและออก",
+  "Arrows": "ลูกศร",
+  "Opening…": "กำลังเปิด…",
+  "Password": "รหัสผ่าน",
+  "Pinch": "หยิก",
+  "This PDF is password protected.": "PDF นี้มีการป้องกันด้วยรหัสผ่าน",
+  "This replaces the scale already set on other sheets.": "การทำนี้จะแทนที่มาตราส่วนที่ตั้งไว้แล้วในแผ่นอื่น"
 }

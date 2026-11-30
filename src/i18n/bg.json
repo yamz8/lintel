@@ -132,5 +132,11 @@
   "View and compare": "Преглед и сравнение",
   "Wheel": "Колелце",
   "Zoom at the pointer": "Мащабиране при показалеца",
-  "Zoom in and out": "Увеличаване и намаляване"
+  "Zoom in and out": "Увеличаване и намаляване",
+  "Arrows": "Стрелки",
+  "Opening…": "Отваряне…",
+  "Password": "Парола",
+  "Pinch": "Щипване",
+  "This PDF is password protected.": "Този PDF е защитен с парола.",
+  "This replaces the scale already set on other sheets.": "Това заменя мащаба, който вече е зададен на другите листове."
 }

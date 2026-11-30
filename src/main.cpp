@@ -75,7 +75,8 @@ int main(int argc, char *argv[]) {
     QObject::connect(&backend, &Backend::documentsChanged, &markups, [&] {
         if (backend.filePath() != markupsFor) {
             markupsFor = backend.filePath();
-            markups.open(markupsFor, backend.sheetCount());
+            // The window already hashed the file off the GUI thread.
+            markups.open(markupsFor, backend.sheetCount(), backend.contentHash());
         }
     });
     qmlRegisterType<MarkupLayer>("Lintel", 1, 0, "MarkupLayer");
@@ -96,9 +97,12 @@ int main(int argc, char *argv[]) {
     QObject::connect(&markups, &Markups::failed, &backend, &Backend::reportError);
 
     const QStringList files = parser.positionalArguments();
-    if (!files.isEmpty() && backend.load(QUrl::fromUserInput(files.at(0), QDir::currentPath(), QUrl::AssumeLocalFile))
-        && files.size() > 1)
-        backend.loadPrevious(QUrl::fromUserInput(files.at(1), QDir::currentPath(), QUrl::AssumeLocalFile));
+    // Open after the window is on its way, so a large set shows "Opening…"
+    // instead of a frozen desktop. The compare waits until the set is open.
+    if (!files.isEmpty())
+        backend.openFile(QUrl::fromUserInput(files.at(0), QDir::currentPath(), QUrl::AssumeLocalFile));
+    if (files.size() > 1)
+        backend.openPreviousFile(QUrl::fromUserInput(files.at(1), QDir::currentPath(), QUrl::AssumeLocalFile));
 
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())

@@ -5,22 +5,26 @@
   "%n changed": {
     "one": "%n изменённый",
     "few": "%n изменённых",
-    "many": "%n изменённых"
+    "many": "%n изменённых",
+    "other": "%n изменённых"
   },
   "%n changes": {
     "one": "%n изменение",
     "few": "%n изменения",
-    "many": "%n изменений"
+    "many": "%n изменений",
+    "other": "%n изменений"
   },
   "%n new": {
     "one": "%n новый",
     "few": "%n новых",
-    "many": "%n новых"
+    "many": "%n новых",
+    "other": "%n новых"
   },
   "%n removed": {
     "one": "%n удалённый",
     "few": "%n удалённых",
-    "many": "%n удалённых"
+    "many": "%n удалённых",
+    "other": "%n удалённых"
   },
   "A fast viewer for construction drawing sets.": "Быстрый просмотрщик комплектов строительных чертежей.",
   "Added": "Добавлено",
@@ -136,5 +140,11 @@
   "View and compare": "Просмотр и сравнение",
   "Wheel": "Колесо",
   "Zoom at the pointer": "Масштабирование у указателя",
-  "Zoom in and out": "Увеличить и уменьшить"
+  "Zoom in and out": "Увеличить и уменьшить",
+  "Arrows": "Стрелки",
+  "Opening…": "Открытие…",
+  "Password": "Пароль",
+  "Pinch": "Щипок",
+  "This PDF is password protected.": "Этот PDF защищён паролем.",
+  "This replaces the scale already set on other sheets.": "Это заменит масштаб, уже заданный на других листах."
 }

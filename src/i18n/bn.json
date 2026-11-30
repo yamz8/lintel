@@ -132,5 +132,11 @@
   "View and compare": "দেখুন ও তুলনা করুন",
   "Wheel": "হুইল",
   "Zoom at the pointer": "পয়েন্টারের জায়গায় জুম করুন",
-  "Zoom in and out": "জুম ইন ও আউট"
+  "Zoom in and out": "জুম ইন ও আউট",
+  "Arrows": "তীর",
+  "Opening…": "খোলা হচ্ছে…",
+  "Password": "পাসওয়ার্ড",
+  "Pinch": "চিমটি",
+  "This PDF is password protected.": "এই PDF পাসওয়ার্ডে সুরক্ষিত।",
+  "This replaces the scale already set on other sheets.": "এতে অন্য শিটগুলোতে আগে থেকে থাকা স্কেল বদলে যাবে।"
 }
