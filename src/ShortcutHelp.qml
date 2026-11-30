@@ -6,7 +6,7 @@ import QtQuick.Layouts
 // Every shortcut, shown with ?, in two groups side by side.
 Rectangle {
     id: help
-    color: "#cc0b0b0d"
+    color: Qt.alpha(theme.background, 0.8)
 
     readonly property var groups: [
         {
@@ -23,8 +23,10 @@ Rectangle {
                 ["K / Page Up", qsTr("Previous sheet")],
                 ["Home / End", qsTr("First and last sheet")],
                 ["+ / −", qsTr("Zoom in and out")],
-                ["0", qsTr("Fit the sheet")],
+                ["0 / F", qsTr("Fit the sheet")],
+                [qsTr("Arrows"), qsTr("Pan")],
                 [qsTr("Wheel"), qsTr("Zoom at the pointer")],
+                [qsTr("Pinch"), qsTr("Zoom at the pointer")],
                 [qsTr("Drag"), qsTr("Pan")]
             ]
         },
@@ -36,6 +38,7 @@ Rectangle {
                 ["M", qsTr("Measure")],
                 ["S", qsTr("Set the sheet's scale")],
                 ["Delete", qsTr("Delete the picked markup")],
+                ["Backspace", qsTr("Delete the picked markup")],
                 ["Ctrl+Z", qsTr("Undo")],
                 ["Ctrl+Shift+Z", qsTr("Redo")],
                 ["E", qsTr("Export marked-up sheets to PDF")],
@@ -52,7 +55,7 @@ Rectangle {
         anchors.centerIn: parent
         padding: 24
         Material.roundedScale: theme.radius
-        background: Rectangle { color: "#17171a"; radius: theme.radius; border.color: "#2a2a30" }
+        background: Rectangle { color: theme.colors.dark_background; radius: theme.radius; border.color: theme.colors.selection }
 
         ColumnLayout {
             spacing: 14
@@ -75,7 +78,7 @@ Rectangle {
 
                         Label {
                             text: parent.modelData.title
-                            color: "#8a8a94"
+                            color: theme.colors.muted
                             font.pixelSize: 12
                             font.capitalization: Font.AllUppercase
                         }
@@ -105,7 +108,7 @@ Rectangle {
                                     Layout.row: index
                                     Layout.column: 1
                                     text: modelData[1]
-                                    color: "#d8d8de"
+                                    color: theme.foreground
                                 }
                             }
                         }

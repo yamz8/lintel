@@ -11,10 +11,12 @@ ApplicationWindow {
     minimumHeight: 480
     visible: true
     title: backend.fileName ? "Lintel — " + backend.fileName : "Lintel"
-    color: "#0e0e10"
+    color: theme.background
 
-    Material.theme: Material.Dark
+    Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
+    Material.background: theme.background
+    Material.foreground: theme.foreground
     Material.roundedScale: theme.radius
 
     property bool helpVisible: false
@@ -45,9 +47,13 @@ ApplicationWindow {
         function onSheetChanged() {
             win.region = -1
             viewer.selectedMarkup = -1
-            // Runs after the viewer fits the new sheet.
-            if (win.pendingRegion !== -2)
-                Qt.callLater(win.showPendingRegion)
+            // Fit, then show a pending change. Both used to be deferred
+            // separately, and the fit ran last, so ] across sheets never zoomed.
+            Qt.callLater(function() {
+                viewer.fit()
+                if (win.pendingRegion !== -2)
+                    win.showPendingRegion()
+            })
         }
     }
 
@@ -184,7 +190,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 52
-                color: "#131316"
+                color: theme.colors.dark_background
 
                 RowLayout {
                     anchors.fill: parent
@@ -225,13 +231,13 @@ ApplicationWindow {
                                 text: qsTr("compared with %1").arg(backend.previousFileName)
                                 elide: Text.ElideMiddle
                                 font.pixelSize: 11
-                                color: "#8a8a94"
+                                color: theme.colors.muted
                             }
                             // Stops comparing; small, beside the file it closes.
                             Label {
                                 text: "✕"
                                 font.pixelSize: 11
-                                color: closeHover.hovered ? theme.accent : "#8a8a94"
+                                color: closeHover.hovered ? theme.accent : theme.colors.muted
                                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: backend.closePrevious() }
                                 ToolTip.visible: closeHover.hovered
@@ -245,12 +251,13 @@ ApplicationWindow {
                         text: qsTr("Sheet %1 · %2 of %3").arg(backend.sheetLabel(backend.sheet))
                             .arg(win.number(backend.sheet + 1))
                             .arg(win.number(backend.sheetCount))
-                        color: "#b8b8c0"
+                        color: theme.colors.muted
                         font.pixelSize: 13
                     }
 
                     // How the comparison came out, or how far along it is.
                     Label {
+                        id: compareSummary
                         visible: backend.hasPrevious && win.width >= 1100
                         text: backend.scanning
                             ? qsTr("Comparing… %1%").arg(win.number(Math.round(backend.scanProgress * 100)))
@@ -258,8 +265,23 @@ ApplicationWindow {
                                qsTr("%n new", "", backend.newCount),
                                backend.removedCount > 0 ? qsTr("%n removed", "", backend.removedCount) : ""]
                                   .filter(part => part !== "").join(" · ")
-                        color: "#D98E04"
+                        color: theme.colors.orange
                         font.pixelSize: 13
+                        HoverHandler { id: summaryHover }
+                        ToolTip.visible: summaryHover.hovered && backend.removedCount > 0
+                        ToolTip.text: backend.removedCount > 0 ? backend.removedSheets().join("\n") : ""
+                    }
+
+                    // The wide summary hides below 1100px; the removed sheets
+                    // still need a name, not only a count.
+                    Label {
+                        visible: backend.hasPrevious && backend.removedCount > 0 && !compareSummary.visible
+                        text: qsTr("%n removed", "", backend.removedCount)
+                        color: theme.colors.red
+                        font.pixelSize: 13
+                        HoverHandler { id: removedHover }
+                        ToolTip.visible: removedHover.hovered
+                        ToolTip.text: backend.removedSheets().join("\n")
                     }
 
                     Item { Layout.fillWidth: true }
@@ -279,11 +301,11 @@ ApplicationWindow {
                                 required property var modelData
                                 text: modelData.text
                                 readonly property bool active: backend.mode === modelData.mode
-                                Material.foreground: active ? theme.accentForeground : "#d8d8de"
+                                Material.foreground: active ? theme.accentForeground : theme.foreground
                                 background: Rectangle {
                                     implicitHeight: 32
                                     radius: Math.min(4, theme.radius)
-                                    color: parent.active ? theme.accent : parent.hovered ? "#24242a" : "transparent"
+                                    color: parent.active ? theme.accent : parent.hovered ? Qt.alpha(theme.foreground, 0.08) : "transparent"
                                 }
                                 onClicked: win.showMode(modelData.mode)
                             }
@@ -311,7 +333,7 @@ ApplicationWindow {
                     }
                 }
 
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#222228" }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.colors.selection }
             }
 
             RowLayout {
@@ -329,7 +351,7 @@ ApplicationWindow {
                     visible: win.hasSet
                     Layout.preferredWidth: 1
                     Layout.fillHeight: true
-                    color: "#222228"
+                    color: theme.colors.selection
                 }
 
                 Item {
@@ -370,8 +392,8 @@ ApplicationWindow {
                         width: noticeLabel.implicitWidth + 24
                         height: noticeLabel.implicitHeight + 12
                         radius: Math.min(4, theme.radius)
-                        color: "#131316"
-                        border.color: "#1E6BFF"
+                        color: theme.colors.dark_background
+                        border.color: theme.accent
 
                         Label {
                             id: noticeLabel
@@ -390,7 +412,7 @@ ApplicationWindow {
                         width: hint.implicitWidth + 24
                         height: hint.implicitHeight + 12
                         radius: Math.min(4, theme.radius)
-                        color: "#131316"
+                        color: theme.colors.dark_background
                         border.color: theme.accent
 
                         Label {
@@ -418,8 +440,8 @@ ApplicationWindow {
                         width: chip.implicitWidth + 20
                         height: chip.implicitHeight + 12
                         radius: Math.min(4, theme.radius)
-                        color: "#131316"
-                        border.color: "#2a2a30"
+                        color: theme.colors.dark_background
+                        border.color: theme.colors.selection
 
                         Row {
                             id: chip
@@ -428,22 +450,23 @@ ApplicationWindow {
 
                             Label {
                                 text: qsTr("%1%").arg(win.number(Math.round(viewer.zoom * 100 / viewer.fitZoom)))
-                                color: "#b8b8c0"
+                                color: theme.colors.muted
                                 font.pixelSize: 12
                             }
 
                             Label {
-                                readonly property string scaleLabel: markupSet.revision >= 0 ? markupSet.scaleLabel(backend.sheet) : ""
+                                readonly property string scaleLabel: markupSet.revision >= 0 && translator.language !== undefined
+                                    ? markupSet.scaleLabel(backend.sheet) : ""
                                 visible: scaleLabel !== "" || win.tool === "measure"
                                 text: scaleLabel !== "" ? qsTr("Scale: %1").arg(scaleLabel) : qsTr("No scale: press S")
-                                color: scaleLabel !== "" ? "#b8b8c0" : "#f0b45a"
+                                color: scaleLabel !== "" ? theme.colors.muted : theme.colors.orange
                                 font.pixelSize: 12
                             }
 
                             Label {
                                 visible: backend.analysisRevision >= 0 && backend.isAligned(backend.sheet)
                                 text: qsTr("Aligned")
-                                color: "#8a8a94"
+                                color: theme.colors.muted
                                 font.pixelSize: 12
                                 ToolTip.visible: alignedHover.hovered
                                 ToolTip.text: qsTr("The previous revision was shifted or scaled to line up with this one.")
@@ -455,7 +478,7 @@ ApplicationWindow {
                                 text: win.region >= 0
                                     ? qsTr("Change %1 of %2").arg(win.number(win.region + 1)).arg(win.number(win.regions.length))
                                     : qsTr("%n changes", "", win.regions.length)
-                                color: "#D98E04"
+                                color: theme.colors.orange
                                 font.pixelSize: 12
                             }
 
@@ -473,7 +496,7 @@ ApplicationWindow {
                                         color: modelData.color
                                         anchors.verticalCenter: parent.verticalCenter
                                     }
-                                    Label { text: modelData.text; font.pixelSize: 12; color: "#d8d8de" }
+                                    Label { text: modelData.text; font.pixelSize: 12; color: theme.foreground }
                                 }
                             }
                         }
@@ -489,14 +512,14 @@ ApplicationWindow {
                         width: missingLabel.implicitWidth + 24
                         height: missingLabel.implicitHeight + 12
                         radius: Math.min(4, theme.radius)
-                        color: "#1d2a20"
-                        border.color: "#1FA34A"
+                        color: Qt.alpha(theme.colors.green, 0.18)
+                        border.color: theme.colors.green
 
                         Label {
                             id: missingLabel
                             anchors.centerIn: parent
                             text: qsTr("This sheet isn't in %1, so all of it is new.").arg(backend.previousFileName)
-                            color: "#c8ecd2"
+                            color: theme.foreground
                             font.pixelSize: 13
                         }
                     }
@@ -515,7 +538,7 @@ ApplicationWindow {
                         Label {
                             Layout.alignment: Qt.AlignHCenter
                             text: qsTr("Press O, or drop a PDF here.")
-                            color: "#8a8a94"
+                            color: theme.colors.muted
                         }
                         Button {
                             Layout.alignment: Qt.AlignHCenter
@@ -544,8 +567,8 @@ ApplicationWindow {
             width: Math.min(parent.width - 40, errorRow.implicitWidth + 24)
             height: errorRow.implicitHeight + 16
             radius: Math.min(6, theme.radius)
-            color: "#2a1414"
-            border.color: "#E0302A"
+            color: Qt.alpha(theme.colors.red, 0.18)
+            border.color: theme.colors.red
 
             RowLayout {
                 id: errorRow
@@ -557,7 +580,7 @@ ApplicationWindow {
                 Label {
                     Layout.fillWidth: true
                     text: backend.error
-                    color: "#f4d0ce"
+                    color: theme.foreground
                     wrapMode: Text.Wrap
                 }
                 ToolButton {
@@ -575,7 +598,7 @@ ApplicationWindow {
             keys: ["text/uri-list"]
             onDropped: (event) => {
                 if (event.hasUrls && !win.hasSet)
-                    backend.load(event.urls[0])
+                    backend.openFile(event.urls[0])
             }
         }
 
@@ -585,7 +608,7 @@ ApplicationWindow {
             // drag from the moment it enters; it only shows during one.
             visible: win.hasSet
             opacity: dropCurrent.containsDrag || dropPrevious.containsDrag ? 1 : 0
-            color: "#dd0b0b0d"
+            color: Qt.alpha(theme.background, 0.86)
 
             RowLayout {
                 anchors.fill: parent
@@ -601,14 +624,14 @@ ApplicationWindow {
                         Layout.fillHeight: true
                         radius: theme.radius
                         color: area.containsDrag ? Qt.alpha(theme.accent, 0.18) : "transparent"
-                        border.color: area.containsDrag ? theme.accent : "#3a3a42"
+                        border.color: area.containsDrag ? theme.accent : theme.colors.selection
                         border.width: 2
 
                         Label {
                             anchors.centerIn: parent
                             text: index === 0 ? qsTr("Open as the drawing set") : qsTr("Compare with this revision")
                             font.pixelSize: 18
-                            color: parent.area.containsDrag ? theme.accent : "#b8b8c0"
+                            color: parent.area.containsDrag ? theme.accent : theme.foreground
                         }
                     }
                 }
@@ -623,14 +646,14 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     keys: ["text/uri-list"]
-                    onDropped: (event) => backend.load(event.urls[0])
+                    onDropped: (event) => backend.openFile(event.urls[0])
                 }
                 DropArea {
                     id: dropPrevious
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     keys: ["text/uri-list"]
-                    onDropped: (event) => backend.loadPrevious(event.urls[0])
+                    onDropped: (event) => backend.openPreviousFile(event.urls[0])
                 }
             }
         }
@@ -639,6 +662,84 @@ ApplicationWindow {
             id: scaleDialog
             sheet: backend.sheet
             onCalibrateRequested: win.pickTool("calibrate")
+        }
+
+        Dialog {
+            id: passwordDialog
+            title: qsTr("Password")
+            modal: true
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 40, 420)
+            standardButtons: Dialog.Ok | Dialog.Cancel
+            Material.roundedScale: theme.radius
+            Material.background: theme.colors.dark_background
+            closePolicy: Popup.CloseOnEscape
+            background: Rectangle {
+                color: theme.colors.dark_background
+                radius: Math.min(8, theme.radius)
+                border.color: theme.colors.selection
+            }
+
+            onAccepted: {
+                if (passwordField.text === "")
+                    Qt.callLater(passwordDialog.open)
+                else
+                    backend.submitPassword(passwordField.text)
+            }
+            onRejected: backend.dismissPassword()
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 12
+                LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+                LayoutMirroring.childrenInherit: true
+
+                Label {
+                    text: qsTr("This PDF is password protected.")
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                    color: theme.foreground
+                }
+                TextField {
+                    id: passwordField
+                    Layout.fillWidth: true
+                    echoMode: TextInput.Password
+                    placeholderText: qsTr("Password")
+                    onAccepted: passwordDialog.accept()
+                }
+                Label {
+                    visible: backend.error !== ""
+                    text: backend.error
+                    color: theme.colors.red
+                    wrapMode: Text.Wrap
+                    Layout.fillWidth: true
+                }
+            }
+        }
+
+        Connections {
+            target: backend
+            function onPasswordPromptChanged() {
+                if (backend.passwordPrompt) {
+                    passwordField.text = ""
+                    passwordDialog.open()
+                    passwordField.forceActiveFocus()
+                } else if (passwordDialog.visible) {
+                    passwordDialog.close()
+                }
+            }
+        }
+
+        Rectangle {
+            visible: backend.opening
+            anchors.fill: parent
+            color: Qt.alpha(theme.background, 0.72)
+            Label {
+                anchors.centerIn: parent
+                text: qsTr("Opening…")
+                font.pixelSize: 18
+                color: theme.foreground
+            }
         }
 
         ShortcutHelp {

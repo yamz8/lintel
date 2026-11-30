@@ -15,9 +15,9 @@
 #include "markuppainter.h"
 #include "markups.h"
 
-namespace {
-QString tr(const char *text) { return QCoreApplication::translate("Exporter", text); }
-}
+// A macro so call sites stay tr("…") for the catalog test, without a
+// function definition the extractor would mistake for a call.
+#define tr(text) QCoreApplication::translate("Exporter", text)
 
 bool Exporter::exportMarkedUp(const QString &pdfPath, const QVector<QSizeF> &sheetSizes, const Markups &markups,
                               const QList<int> &sheets, const QString &output, QString *error) {

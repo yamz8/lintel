@@ -13,6 +13,8 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 
+#include "markuppainter.h"
+
 namespace {
 
 constexpr double pointsPerInch = 72;
@@ -25,14 +27,6 @@ QJsonArray pointsJson(const QVector<QPointF> &points) {
     return list;
 }
 
-// Distance from p to the segment ab.
-qreal distanceToSegment(const QPointF &p, const QPointF &a, const QPointF &b) {
-    const QPointF ab = b - a;
-    const qreal length = QPointF::dotProduct(ab, ab);
-    const qreal t = length > 0 ? qBound(0.0, QPointF::dotProduct(p - a, ab) / length, 1.0) : 0;
-    return QLineF(p, a + t * ab).length();
-}
-
 }
 
 Markups::Markups(const QString &storageDirectory, QObject *parent)
@@ -41,7 +35,7 @@ Markups::Markups(const QString &storageDirectory, QObject *parent)
                       ? QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/lintel/markups"
                       : storageDirectory) {}
 
-bool Markups::open(const QString &pdfPath, int sheetCount) {
+bool Markups::open(const QString &pdfPath, int sheetCount, const QByteArray &contentHash) {
     m_sheets.clear();
     m_scales.clear();
     m_undo.clear();
@@ -51,14 +45,26 @@ bool Markups::open(const QString &pdfPath, int sheetCount) {
     m_storagePath.clear();
     ++m_revision;
 
-    QFile pdf(pdfPath);
-    if (pdfPath.isEmpty() || !pdf.open(QIODevice::ReadOnly)) {
-        emit changed();
-        return pdfPath.isEmpty();
+    QByteArray digest = contentHash;
+    if (digest.isEmpty() && !pdfPath.isEmpty()) {
+        QFile pdf(pdfPath);
+        if (!pdf.open(QIODevice::ReadOnly)) {
+            emit changed();
+            return false;
+        }
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        hash.addData(&pdf);
+        digest = hash.result();
     }
-    QCryptographicHash hash(QCryptographicHash::Sha256);
-    hash.addData(&pdf);
-    m_storagePath = m_directory + "/" + hash.result().toHex() + ".json";
+    if (pdfPath.isEmpty()) {
+        emit changed();
+        return true;
+    }
+    if (digest.isEmpty()) {
+        emit changed();
+        return false;
+    }
+    m_storagePath = m_directory + "/" + digest.toHex() + ".json";
 
     QFile stored(m_storagePath);
     if (stored.open(QIODevice::ReadOnly)) {
@@ -127,41 +133,33 @@ void Markups::remove(int sheet, int id) {
     }
 }
 
-void Markups::move(int sheet, int id, qreal dx, qreal dy) {
+void Markups::move(int sheet, int id, qreal dx, qreal dy, const QSizeF &sheetSize) {
     if (dx == 0 && dy == 0)
         return;
     for (Markup &markup : m_sheets[sheet]) {
         if (markup.id == id) {
             const QJsonObject before = toJson();
-            for (QPointF &p : markup.points)
+            for (QPointF &p : markup.points) {
                 p += QPointF(dx, dy);
+                // Keep every point on the page, so a drag past the edge can't
+                // leave a markup that can no longer be picked.
+                if (!sheetSize.isEmpty()) {
+                    p.setX(qBound(0.0, p.x(), sheetSize.width()));
+                    p.setY(qBound(0.0, p.y(), sheetSize.height()));
+                }
+            }
             commit(before);
             return;
         }
     }
 }
 
-int Markups::hitTest(int sheet, const QPointF &point, qreal tolerance) const {
+int Markups::hitTest(int sheet, const QPointF &point, qreal tolerance, const QSizeF &sheetSize) const {
     const auto list = m_sheets.value(sheet);
+    const QSizeF size = sheetSize.isEmpty() ? QSizeF(1000, 1000) : sheetSize;
     for (int i = list.size() - 1; i >= 0; --i) {
-        const Markup &m = list[i];
-        bool hit = false;
-        if (m.type == "cloud") {
-            // A cloud is hit on or near its outline, so the area inside stays
-            // free for panning and for marks drawn within it.
-            const QRectF rect = QRectF(m.points[0], m.points[1]).normalized();
-            hit = rect.adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(point)
-               && !rect.adjusted(tolerance * 2, tolerance * 2, -tolerance * 2, -tolerance * 2).contains(point);
-        } else if (m.type == "text") {
-            // Roughly the label's box: wide enough for its characters.
-            const QRectF box(m.points[0].x() - tolerance, m.points[0].y() - tolerance * 3,
-                             m.text.size() * tolerance * 1.4 + tolerance * 2, tolerance * 4);
-            hit = box.contains(point);
-        } else {
-            hit = distanceToSegment(point, m.points[0], m.points[1]) <= tolerance;
-        }
-        if (hit)
-            return m.id;
+        if (MarkupPainter::hits(list[i], point, tolerance, m_scales.value(sheet), size))
+            return list[i].id;
     }
     return -1;
 }
@@ -199,10 +197,54 @@ void Markups::setScale(int sheet, double pointsPerUnit, const QString &unit, con
     commit(before);
 }
 
+QString Markups::calibratedLabel() {
+    return QStringLiteral("calibrated");
+}
+
 void Markups::calibrate(int sheet, qreal points, double length, const QString &unit, bool allSheets) {
     if (points <= 0 || length <= 0)
         return;
-    setScale(sheet, points / length, unit, tr("Calibrated"), allSheets);
+    // The key, not the translation: the label is translated where it is shown.
+    setScale(sheet, points / length, unit, calibratedLabel(), allSheets);
+}
+
+QString Markups::scaleLabel(int sheet) const {
+    const QString label = m_scales.value(sheet).label;
+    if (label == calibratedLabel() || label == QStringLiteral("Calibrated"))
+        return tr("Calibrated");
+    return label;
+}
+
+int Markups::scaledSheetCount() const {
+    int count = 0;
+    for (auto it = m_scales.begin(); it != m_scales.end(); ++it)
+        count += it.value().isSet();
+    return count;
+}
+
+namespace {
+// A number, a fraction, or a mixed number: 6, 6.5, 1/2, 6 1/2, 6-1/2.
+double parseMeasure(QString text, bool *ok) {
+    text = text.trimmed();
+    if (ok)
+        *ok = false;
+    if (text.isEmpty())
+        return 0;
+    static const QRegularExpression mixed("^(\\d+(?:\\.\\d+)?)?(?:\\s*|-)?(?:(\\d+)\\s*/\\s*(\\d+))?$");
+    const auto match = mixed.match(text);
+    if (!match.hasMatch() || (match.captured(1).isEmpty() && match.captured(2).isEmpty()))
+        return 0;
+    double value = match.captured(1).isEmpty() ? 0 : match.captured(1).toDouble(ok);
+    if (!match.captured(2).isEmpty()) {
+        const double denominator = match.captured(3).toDouble();
+        if (denominator == 0)
+            return 0;
+        value += match.captured(2).toDouble() / denominator;
+        if (ok)
+            *ok = true;
+    }
+    return value;
+}
 }
 
 double Markups::parseLength(const QString &text, const QString &unit) {
@@ -217,32 +259,40 @@ double Markups::parseLength(const QString &text, const QString &unit) {
             c = '.';
     }
     value.replace(',', '.');
+    // Curly quotes and primes, as copied off a drawing or out of a word processor.
+    value.replace(QChar(0x2032), '\'').replace(QChar(0x2019), '\'').replace(QChar(0x00B4), '\'');
+    value.replace(QChar(0x2033), '"').replace(QChar(0x201D), '"');
     bool ok = false;
     if (unit == "m") {
         value.remove(QRegularExpression("\\s*m$"));
         const double meters = value.toDouble(&ok);
         return ok && meters > 0 ? meters : -1;
     }
-    // Feet and inches, either part optional, inches possibly fractional.
-    static const QRegularExpression imperial(
-        "^(?:(\\d+(?:\\.\\d+)?)\\s*(?:'|ft)?)?\\s*-?\\s*(?:(\\d+(?:\\.\\d+)?)\\s*(?:\"|in))?$");
-    if (value.contains('\'') || value.contains('"') || value.contains("ft") || value.contains("in")) {
-        // A number with only an inch mark is all inches.
-        if (!value.contains('\'') && !value.contains("ft")) {
-            QString inches = value;
-            inches.remove(QRegularExpression("\\s*(\"|in)$"));
-            const double total = inches.toDouble(&ok) / 12;
-            return ok && total > 0 ? total : -1;
-        }
+    // Feet and inches, either part optional. Inches may be a fraction, the way
+    // a dimension is printed: 12'-6 1/2", 6-1/2", 1/2".
+    const bool marked = value.contains('\'') || value.contains('"') || value.contains("ft") || value.contains("in");
+    if (marked && !value.contains('\'') && !value.contains("ft")) {
+        QString inches = value;
+        inches.remove(QRegularExpression("\\s*(\"|in)$"));
+        const double total = parseMeasure(inches, &ok) / 12;
+        return ok && total > 0 ? total : -1;
+    }
+    if (marked) {
+        static const QRegularExpression imperial(
+            "^(?:(.+?)\\s*(?:'|ft))?(?:\\s*-\\s*|\\s+)?(?:(.+?)\\s*(?:\"|in))?$");
         const auto match = imperial.match(value);
         if (!match.hasMatch() || (match.captured(1).isEmpty() && match.captured(2).isEmpty()))
             return -1;
-        const double feet = match.captured(1).toDouble();
-        const double inches = match.captured(2).toDouble();
+        const double feet = match.captured(1).isEmpty() ? 0 : parseMeasure(match.captured(1), &ok);
+        if (!match.captured(1).isEmpty() && !ok)
+            return -1;
+        const double inches = match.captured(2).isEmpty() ? 0 : parseMeasure(match.captured(2), &ok);
+        if (!match.captured(2).isEmpty() && !ok)
+            return -1;
         const double total = feet + inches / 12;
         return total > 0 ? total : -1;
     }
-    const double feet = value.toDouble(&ok);
+    const double feet = parseMeasure(value, &ok);
     return ok && feet > 0 ? feet : -1;
 }
 
@@ -274,9 +324,15 @@ QString Markups::formatLength(const SheetScale &scale, qreal points) {
     const double length = points / scale.pointsPerUnit;
     if (scale.unit == "m")
         return QLocale().toString(length, 'f', length < 10 ? 2 : 1) + " m";
-    // Feet and inches, to the nearest inch, as dimensions read on drawings.
-    const int inches = qRound(length * 12);
-    return QString("%1'-%2\"").arg(inches / 12).arg(inches % 12);
+    // Feet and inches to the nearest eighth, as dimensions read on drawings.
+    const int eighths = qMax(0, qRound(length * 12 * 8));
+    const int inches = eighths / 8;
+    const int fraction = eighths % 8;
+    static const char *fractions[] = {"", "1/8", "1/4", "3/8", "1/2", "5/8", "3/4", "7/8"};
+    const QString inchesText = fraction == 0 ? QString::number(inches % 12)
+                                             : inches % 12 == 0 ? QString::fromLatin1(fractions[fraction])
+                                                                : QString("%1 %2").arg(inches % 12).arg(QLatin1String(fractions[fraction]));
+    return QString("%1'-%2\"").arg(inches / 12).arg(inchesText);
 }
 
 QJsonObject Markups::toJson() const {

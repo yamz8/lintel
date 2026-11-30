@@ -132,5 +132,11 @@
   "View and compare": "බලන්න සහ සසඳන්න",
   "Wheel": "රෝදය",
   "Zoom at the pointer": "දර්ශකය වෙත විශාලනය",
-  "Zoom in and out": "විශාලනය සහ කුඩාලනය"
+  "Zoom in and out": "විශාලනය සහ කුඩාලනය",
+  "Arrows": "ඊතල",
+  "Opening…": "විවෘත වෙමින්…",
+  "Password": "මුරපදය",
+  "Pinch": "ඇල්ලීම",
+  "This PDF is password protected.": "මෙම PDF මුරපදයෙන් ආරක්ෂිතයි.",
+  "This replaces the scale already set on other sheets.": "මෙය අනෙක් පත්‍රවල දැනටමත් සකසා ඇති පරිමාණය ප්‍රතිස්ථාපනය කරයි."
 }

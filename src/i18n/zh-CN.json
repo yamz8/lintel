@@ -128,5 +128,11 @@
   "View and compare": "查看和对比",
   "Wheel": "滚轮",
   "Zoom at the pointer": "以指针为中心缩放",
-  "Zoom in and out": "放大和缩小"
+  "Zoom in and out": "放大和缩小",
+  "Arrows": "方向键",
+  "Opening…": "正在打开…",
+  "Password": "密码",
+  "Pinch": "双指缩放",
+  "This PDF is password protected.": "此 PDF 受密码保护。",
+  "This replaces the scale already set on other sheets.": "这会替换其他图纸上已设置的比例。"
 }

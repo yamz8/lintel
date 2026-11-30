@@ -1,8 +1,11 @@
 #include "backend.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QThread>
 #include <QMutexLocker>
 #include <QPdfDocument>
 #include <QPdfDocumentRenderOptions>
@@ -17,13 +20,19 @@ Backend::Backend(FilePicker *picker, QObject *parent)
     : QObject(parent), m_picker(picker), m_current(new QPdfDocument(this)), m_previous(new QPdfDocument(this)) {
     if (m_picker) {
         connect(m_picker, &FilePicker::openSelected, this, [this](const QUrl &url) {
-            m_picking == Target::Current ? load(url) : loadPrevious(url);
+            m_picking == Target::Current ? openFile(url) : openPreviousFile(url);
         });
         connect(m_picker, &FilePicker::failed, this, &Backend::setError);
     }
 }
 
 Backend::~Backend() {
+    m_openGeneration = -1;
+    m_open.waitForFinished();
+    for (auto &open : m_retiredOpens)
+        open.waitForFinished();
+    // Deliver a load that finished as we quit, so its document is deleted.
+    QCoreApplication::sendPostedEvents(this);
     stopScan();
     // Loader threads may still be rendering; wait for the last one.
     QMutexLocker locker(&m_lock);
@@ -92,10 +101,12 @@ QString Backend::describe(int pdfError) const {
 
 // Loads into a fresh document and swaps it in only once it opened, so a
 // file that fails to load leaves whatever was open on screen.
-bool Backend::loadInto(Target target, const QUrl &url) {
+bool Backend::loadInto(Target target, const QUrl &url, const QString &password) {
     const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
     const QString name = QFileInfo(path).fileName();
     auto *document = new QPdfDocument(this);
+    if (!password.isEmpty())
+        document->setPassword(password);
     const auto status = document->load(path);
     if (status != QPdfDocument::Error::None) {
         delete document;
@@ -122,11 +133,14 @@ bool Backend::loadInto(Target target, const QUrl &url) {
             replaced = std::exchange(m_current, document);
             m_fileName = name;
             m_filePath = QFileInfo(path).absoluteFilePath();
+            m_currentPassword = password;
             m_labels = labels;
             m_sizes = sizes;
         } else {
             replaced = std::exchange(m_previous, document);
             m_previousFileName = name;
+            m_previousFilePath = QFileInfo(path).absoluteFilePath();
+            m_previousPassword = password;
             m_previousLabels = labels;
         }
     }
@@ -135,12 +149,13 @@ bool Backend::loadInto(Target target, const QUrl &url) {
     return true;
 }
 
-bool Backend::load(const QUrl &url) {
+bool Backend::load(const QUrl &url, const QString &password) {
     stopScan();
-    if (!loadInto(Target::Current, url)) {
+    if (!loadInto(Target::Current, url, password)) {
         startScan();
         return false;
     }
+    m_contentHash.clear();
     rematch();
     ++m_generation;
     startScan();
@@ -150,13 +165,13 @@ bool Backend::load(const QUrl &url) {
     return true;
 }
 
-bool Backend::loadPrevious(const QUrl &url) {
+bool Backend::loadPrevious(const QUrl &url, const QString &password) {
     if (m_fileName.isEmpty()) {
         setError(tr("Open a drawing set before comparing it with an older revision."));
         return false;
     }
     stopScan();
-    if (!loadInto(Target::Previous, url)) {
+    if (!loadInto(Target::Previous, url, password)) {
         startScan();
         return false;
     }
@@ -174,6 +189,8 @@ void Backend::closePrevious() {
         QMutexLocker locker(&m_lock);
         m_previous->close();
         m_previousFileName.clear();
+        m_previousFilePath.clear();
+        m_previousPassword.clear();
         m_previousLabels.clear();
     }
     rematch();
@@ -194,20 +211,36 @@ void Backend::rematch() {
 
 QVector<int> Backend::matchSheets(const QStringList &current, const QStringList &previous) {
     // Labels that are just the page number say nothing about the sheet, so
-    // only real labels (A-101, S2.01) are matched by name.
+    // only real labels (A-101, S2.01) are matched by name. Case and surrounding
+    // space don't count: revisions rarely agree on either.
     static const QRegularExpression pageNumber("^\\d+$");
+    auto real = [&](const QString &label) {
+        const QString trimmed = label.trimmed();
+        return !trimmed.isEmpty() && !pageNumber.match(trimmed).hasMatch();
+    };
+    auto key = [](const QString &label) { return label.trimmed().toCaseFolded(); };
+
     QHash<QString, int> byLabel;
     for (int i = 0; i < previous.size(); ++i)
-        if (!previous.at(i).isEmpty() && !pageNumber.match(previous.at(i)).hasMatch() && !byLabel.contains(previous.at(i)))
-            byLabel.insert(previous.at(i), i);
+        if (real(previous.at(i)) && !byLabel.contains(key(previous.at(i))))
+            byLabel.insert(key(previous.at(i)), i);
 
     QVector<int> matches(current.size(), -1);
+    QVector<bool> claimed(previous.size(), false);
     for (int i = 0; i < current.size(); ++i) {
-        const QString &label = current.at(i);
-        if (byLabel.contains(label))
-            matches[i] = byLabel.value(label);
-        else if (byLabel.isEmpty() && i < previous.size())
-            matches[i] = i;
+        if (real(current.at(i)) && byLabel.contains(key(current.at(i)))) {
+            const int match = byLabel.value(key(current.at(i)));
+            matches[i] = match;
+            claimed[match] = true;
+        }
+    }
+    // A page with no real label still lines up by position when that older
+    // page isn't already paired, so an unlabeled print compares with a labeled set.
+    for (int i = 0; i < current.size(); ++i) {
+        if (matches[i] >= 0 || real(current.at(i)) || i >= previous.size() || claimed[i])
+            continue;
+        matches[i] = i;
+        claimed[i] = true;
     }
     return matches;
 }
@@ -324,17 +357,41 @@ void Backend::startScan() {
 
     const int generation = m_generation;
     const QVector<int> matches = m_matches;
+    const QVector<QSizeF> sizes = m_sizes;
+    const QString currentPath = m_filePath;
+    const QString previousPath = m_previousFilePath;
+    const QString currentPassword = m_currentPassword;
+    const QString previousPassword = m_previousPassword;
+    const int epoch = m_alignmentEpoch;
     m_scanGeneration = generation;
-    m_scan = QtConcurrent::run([this, generation, matches] {
+    // Its own documents, so a sheet being compared doesn't hold the lock the
+    // viewer needs to render tiles.
+    m_scan = QtConcurrent::run([this, generation, matches, sizes, currentPath, previousPath, currentPassword,
+                                previousPassword, epoch] {
+        QPdfDocument currentDoc, previousDoc;
+        if (!currentPassword.isEmpty())
+            currentDoc.setPassword(currentPassword);
+        if (!previousPassword.isEmpty())
+            previousDoc.setPassword(previousPassword);
+        if (currentDoc.load(currentPath) != QPdfDocument::Error::None
+            || previousDoc.load(previousPath) != QPdfDocument::Error::None)
+            return;
         for (int sheet = 0; sheet < matches.size() && m_scanGeneration == generation; ++sheet) {
-            if (matches.at(sheet) < 0)
+            const int match = matches.at(sheet);
+            if (match < 0 || sheet >= sizes.size() || match >= previousDoc.pageCount())
                 continue;
-            const auto changes = analyze(sheet);
-            if (!changes || m_scanGeneration != generation)
+            const QSize size = renderSize(sizes.at(sheet), QSize(analysisEdge, analysisEdge));
+            const QImage newer = currentDoc.render(sheet, size);
+            const QImage older = previousDoc.render(match, size);
+            const Compare::Alignment alignment = Compare::align(older, newer);
+            const Compare::Changes changes = Compare::changes(Compare::aligned(older, size, alignment), newer);
+            if (m_scanGeneration != generation)
                 return;
-            QMetaObject::invokeMethod(this, [this, generation, sheet, changes = *changes] {
+            QMetaObject::invokeMethod(this, [this, generation, epoch, sheet, alignment, changes] {
                 if (generation != m_generation || sheet >= m_analysis.size())
                     return;
+                if (epoch == m_alignmentEpoch && sheet < m_alignments.size() && !m_alignments.at(sheet))
+                    m_alignments[sheet] = alignment;
                 m_analysis[sheet] = {true, changes};
                 ++m_analyzed;
                 ++m_analysisRevision;
@@ -467,4 +524,189 @@ void Backend::setError(const QString &error) {
         return;
     m_error = error;
     emit errorChanged();
+}
+
+void Backend::setOpening(bool opening) {
+    if (opening == m_opening)
+        return;
+    m_opening = opening;
+    emit openingChanged();
+}
+
+void Backend::setPasswordPrompt(bool prompt, const QString &fileName) {
+    const bool changed = prompt != m_passwordPrompt || fileName != m_passwordFile;
+    m_passwordPrompt = prompt;
+    m_passwordFile = prompt ? fileName : QString();
+    if (!prompt)
+        m_passwordUrl.clear();
+    if (changed)
+        emit passwordPromptChanged();
+}
+
+void Backend::openFile(const QUrl &url) {
+    beginOpen(Target::Current, url);
+}
+
+void Backend::openPreviousFile(const QUrl &url) {
+    beginOpen(Target::Previous, url);
+}
+
+void Backend::submitPassword(const QString &password) {
+    if (!m_passwordPrompt || password.isEmpty())
+        return;
+    const QUrl url = m_passwordUrl;
+    const Target target = m_passwordTarget;
+    setPasswordPrompt(false);
+    beginOpen(target, url, password);
+}
+
+void Backend::dismissPassword() {
+    m_queuedPrevious.clear();
+    m_queuedPreviousPassword.clear();
+    setPasswordPrompt(false);
+    if (!m_opening)
+        startScan();
+}
+
+void Backend::beginOpen(Target target, const QUrl &url, const QString &password) {
+    if (target == Target::Current) {
+        m_queuedPrevious.clear();
+        m_queuedPreviousPassword.clear();
+    } else if (m_fileName.isEmpty()) {
+        // A compare asked before the set has finished opening waits for it.
+        if (m_opening) {
+            m_queuedPrevious = url;
+            m_queuedPreviousPassword = password;
+            return;
+        }
+        setError(tr("Open a drawing set before comparing it with an older revision."));
+        return;
+    }
+    stopScan();
+    setError({});
+    if (m_open.isRunning())
+        m_retiredOpens.append(m_open);
+    const int generation = ++m_openGeneration;
+    const QString path = url.isLocalFile() ? url.toLocalFile() : url.toString();
+    setPasswordPrompt(false);
+    setOpening(true);
+    const auto gui = thread();
+    m_open = QtConcurrent::run([this, generation, target, path, password, gui] {
+        const QString name = QFileInfo(path).fileName();
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            QMetaObject::invokeMethod(this, [this, generation, target, name] {
+                applyOpen(target, generation, {}, {}, name, {}, {}, {}, nullptr, int(QPdfDocument::Error::FileNotFound),
+                          false);
+            }, Qt::QueuedConnection);
+            return;
+        }
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if (!hash.addData(&file)) {
+            QMetaObject::invokeMethod(this, [this, generation, target, name] {
+                applyOpen(target, generation, {}, {}, name, {}, {}, {}, nullptr, int(QPdfDocument::Error::Unknown), false);
+            }, Qt::QueuedConnection);
+            return;
+        }
+        const QByteArray digest = hash.result();
+        file.close();
+
+        auto *document = new QPdfDocument;
+        if (!password.isEmpty())
+            document->setPassword(password);
+        const auto status = document->load(path);
+        if (status == QPdfDocument::Error::IncorrectPassword) {
+            delete document;
+            QMetaObject::invokeMethod(this, [this, generation, target, path, name] {
+                applyOpen(target, generation, path, {}, name, {}, {}, {}, nullptr, int(QPdfDocument::Error::IncorrectPassword),
+                          true);
+            }, Qt::QueuedConnection);
+            return;
+        }
+        if (status != QPdfDocument::Error::None || document->pageCount() == 0) {
+            const int error = status != QPdfDocument::Error::None ? int(status) : -1;
+            delete document;
+            QMetaObject::invokeMethod(this, [this, generation, target, name, error] {
+                applyOpen(target, generation, {}, {}, name, {}, {}, {}, nullptr, error, false);
+            }, Qt::QueuedConnection);
+            return;
+        }
+        QStringList labels;
+        QVector<QSizeF> sizes;
+        for (int page = 0; page < document->pageCount(); ++page) {
+            labels.append(document->pageLabel(page));
+            sizes.append(document->pagePointSize(page));
+        }
+        document->moveToThread(gui);
+        QMetaObject::invokeMethod(this, [this, generation, target, path, password, name, labels, sizes, digest, document] {
+            applyOpen(target, generation, path, password, name, labels, sizes, digest, document, int(QPdfDocument::Error::None),
+                      false);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void Backend::applyOpen(Target target, int generation, const QString &path, const QString &password, const QString &name,
+                        const QStringList &labels, const QVector<QSizeF> &sizes, const QByteArray &hash,
+                        QPdfDocument *document, int pdfError, bool needsPassword) {
+    if (generation != m_openGeneration) {
+        delete document;
+        return;
+    }
+    if (needsPassword) {
+        m_passwordTarget = target;
+        m_passwordUrl = QUrl::fromLocalFile(path);
+        setOpening(false);
+        setPasswordPrompt(true, name);
+        return;
+    }
+    if (!document) {
+        m_queuedPrevious.clear();
+        m_queuedPreviousPassword.clear();
+        setOpening(false);
+        setError(pdfError < 0 ? tr("%1 has no sheets.").arg(name)
+                              : tr("Could not open %1: %2").arg(name, describe(pdfError)));
+        startScan();
+        return;
+    }
+
+    document->setParent(this);
+    QPdfDocument *replaced = nullptr;
+    {
+        QMutexLocker locker(&m_lock);
+        if (target == Target::Current) {
+            replaced = std::exchange(m_current, document);
+            m_fileName = name;
+            m_filePath = QFileInfo(path).absoluteFilePath();
+            m_currentPassword = password;
+            m_contentHash = hash;
+            m_labels = labels;
+            m_sizes = sizes;
+        } else {
+            replaced = std::exchange(m_previous, document);
+            m_previousFileName = name;
+            m_previousFilePath = QFileInfo(path).absoluteFilePath();
+            m_previousPassword = password;
+            m_previousLabels = labels;
+        }
+    }
+    delete replaced;
+    setError({});
+    setOpening(false);
+    rematch();
+    ++m_generation;
+    if (target == Target::Current)
+        m_sheet = 0;
+    startScan();
+    emit documentsChanged();
+    emit sheetChanged();
+    if (target == Target::Previous)
+        setMode("overlay");
+
+    if (target == Target::Current && !m_queuedPrevious.isEmpty()) {
+        const QUrl next = m_queuedPrevious;
+        const QString nextPassword = m_queuedPreviousPassword;
+        m_queuedPrevious.clear();
+        m_queuedPreviousPassword.clear();
+        beginOpen(Target::Previous, next, nextPassword);
+    }
 }

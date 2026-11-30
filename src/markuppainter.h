@@ -25,4 +25,12 @@ void paint(QPainter *painter, const QVector<Markup> &markups, const SheetScale &
            int selectedId = -1, const QPointF &selectedOffset = {});
 void paintOne(QPainter *painter, const Markup &markup, const SheetScale &scale, const Style &style, bool selected);
 
+// The drawn extent of a markup, in sheet points, including a cloud's scallops
+// and a measurement's label. Empty when the markup has no points.
+QRectF bounds(const Markup &markup, const SheetScale &scale, const QSizeF &sheet);
+
+// Whether a point in sheet points is on the markup. tolerance is extra slop
+// in sheet points (the viewer's few screen pixels), not the size of the mark.
+bool hits(const Markup &markup, const QPointF &point, qreal tolerance, const SheetScale &scale, const QSizeF &sheet);
+
 }

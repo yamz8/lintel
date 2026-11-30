@@ -128,5 +128,11 @@
   "View and compare": "Xem và so sánh",
   "Wheel": "Con lăn",
   "Zoom at the pointer": "Thu phóng tại con trỏ",
-  "Zoom in and out": "Phóng to và thu nhỏ"
+  "Zoom in and out": "Phóng to và thu nhỏ",
+  "Arrows": "Phím mũi tên",
+  "Opening…": "Đang mở…",
+  "Password": "Mật khẩu",
+  "Pinch": "Chụm",
+  "This PDF is password protected.": "PDF này được bảo vệ bằng mật khẩu.",
+  "This replaces the scale already set on other sheets.": "Thao tác này thay tỷ lệ đã đặt trên các tờ khác."
 }

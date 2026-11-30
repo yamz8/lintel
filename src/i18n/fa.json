@@ -132,5 +132,11 @@
   "View and compare": "مشاهده و مقایسه",
   "Wheel": "چرخ",
   "Zoom at the pointer": "بزرگ‌نمایی در محل نشانگر",
-  "Zoom in and out": "بزرگ‌نمایی و کوچک‌نمایی"
+  "Zoom in and out": "بزرگ‌نمایی و کوچک‌نمایی",
+  "Arrows": "پیکان‌ها",
+  "Opening…": "در حال باز کردن…",
+  "Password": "گذرواژه",
+  "Pinch": "نیشگون",
+  "This PDF is password protected.": "این PDF با گذرواژه محافظت شده است.",
+  "This replaces the scale already set on other sheets.": "این مقیاسِ از پیش تنظیم‌شده در برگه‌های دیگر را جایگزین می‌کند."
 }

@@ -13,8 +13,8 @@ Rectangle {
     width: column.implicitWidth + 8
     height: column.implicitHeight + 8
     radius: Math.min(6, theme.radius)
-    color: "#131316"
-    border.color: "#2a2a30"
+    color: theme.colors.dark_background
+    border.color: theme.colors.selection
 
     readonly property var entries: [
         { tool: "pan", key: "V", text: qsTr("Pan") },
@@ -45,10 +45,10 @@ Rectangle {
                 topInset: 0
                 bottomInset: 0
                 implicitHeight: 32
-                Material.foreground: active ? theme.accentForeground : "#d8d8de"
+                Material.foreground: active ? theme.accentForeground : theme.foreground
                 background: Rectangle {
                     radius: Math.min(4, theme.radius)
-                    color: button.active ? theme.accent : button.hovered ? "#24242a" : "transparent"
+                    color: button.active ? theme.accent : button.hovered ? Qt.alpha(theme.foreground, 0.08) : "transparent"
                 }
                 contentItem: Row {
                     spacing: 10
@@ -62,7 +62,7 @@ Rectangle {
                     Label {
                         text: button.modelData.text
                         font.pixelSize: 13
-                        color: button.active ? theme.accentForeground : "#d8d8de"
+                        color: button.active ? theme.accentForeground : theme.foreground
                     }
                 }
                 onClicked: modelData.tool === "scale" ? tools.scaleRequested()

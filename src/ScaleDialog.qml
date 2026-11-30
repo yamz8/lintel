@@ -21,11 +21,11 @@ Dialog {
     width: Math.min(parent.width - 40, 420)
     Material.roundedScale: theme.radius
     standardButtons: Dialog.Ok | Dialog.Cancel
-    Material.background: "#17171a"
+    Material.background: theme.colors.dark_background
     background: Rectangle {
-        color: "#17171a"
+        color: theme.colors.dark_background
         radius: Math.min(8, theme.radius)
-        border.color: "#2a2a30"
+        border.color: theme.colors.selection
     }
     Overlay.modal: Rectangle { color: "#99000000" }
 
@@ -62,10 +62,10 @@ Dialog {
 
         Label {
             visible: !dialog.calibrating
-            text: markupSet.revision >= 0 && markupSet.scaleLabel(dialog.sheet)
+            text: markupSet.revision >= 0 && translator.language !== undefined && markupSet.scaleLabel(dialog.sheet)
                 ? qsTr("This sheet is at %1.").arg(markupSet.scaleLabel(dialog.sheet))
                 : qsTr("This sheet has no scale yet.")
-            color: "#b8b8c0"
+            color: theme.colors.muted
         }
 
         ComboBox {
@@ -108,7 +108,7 @@ Dialog {
         Label {
             id: problem
             visible: text !== ""
-            color: "#f08a84"
+            color: theme.colors.red
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }
@@ -116,7 +116,15 @@ Dialog {
         CheckBox {
             id: everySheet
             text: qsTr("Use for every sheet")
-            checked: true
+            checked: false
+        }
+        Label {
+            visible: everySheet.checked && markupSet.revision >= 0
+                     && markupSet.scaledSheetCount() > (markupSet.scaleLabel(dialog.sheet) !== "" ? 1 : 0)
+            text: qsTr("This replaces the scale already set on other sheets.")
+            wrapMode: Text.Wrap
+            color: theme.colors.orange
+            Layout.fillWidth: true
         }
     }
 }

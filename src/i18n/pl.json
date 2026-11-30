@@ -5,22 +5,26 @@
   "%n changed": {
     "one": "%n zmieniony",
     "few": "%n zmienione",
-    "many": "%n zmienionych"
+    "many": "%n zmienionych",
+    "other": "%n zmienionych"
   },
   "%n changes": {
     "one": "%n zmiana",
     "few": "%n zmiany",
-    "many": "%n zmian"
+    "many": "%n zmian",
+    "other": "%n zmian"
   },
   "%n new": {
     "one": "%n nowy",
     "few": "%n nowe",
-    "many": "%n nowych"
+    "many": "%n nowych",
+    "other": "%n nowych"
   },
   "%n removed": {
     "one": "%n usunięty",
     "few": "%n usunięte",
-    "many": "%n usuniętych"
+    "many": "%n usuniętych",
+    "other": "%n usuniętych"
   },
   "A fast viewer for construction drawing sets.": "Szybka przeglądarka zestawów rysunków budowlanych.",
   "Added": "Dodane",
@@ -136,5 +140,11 @@
   "View and compare": "Przeglądanie i porównywanie",
   "Wheel": "Kółko",
   "Zoom at the pointer": "Powiększanie w miejscu wskaźnika",
-  "Zoom in and out": "Powiększ i pomniejsz"
+  "Zoom in and out": "Powiększ i pomniejsz",
+  "Arrows": "Strzałki",
+  "Opening…": "Otwieranie…",
+  "Password": "Hasło",
+  "Pinch": "Uszczypnięcie",
+  "This PDF is password protected.": "Ten PDF jest chroniony hasłem.",
+  "This replaces the scale already set on other sheets.": "To zastąpi skalę ustawioną już na innych arkuszach."
 }

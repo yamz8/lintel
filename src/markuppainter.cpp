@@ -3,6 +3,7 @@
 #include <QFontMetricsF>
 #include <QLineF>
 #include <QPainterPath>
+#include <QPainterPathStroker>
 #include <QtMath>
 
 MarkupPainter::Style MarkupPainter::Style::forSheet(const QSizeF &sheet) {
@@ -51,7 +52,7 @@ QPainterPath cloudPath(const QRectF &rect, qreal scallop) {
     return path;
 }
 
-QRectF bounds(const Markup &markup, const SheetScale &scale, const MarkupPainter::Style &style) {
+QRectF markupBounds(const Markup &markup, const SheetScale &scale, const MarkupPainter::Style &style) {
     if (markup.type == "text") {
         const QFontMetricsF metrics(markupFont(style.text));
         return QRectF(markup.points[0], QSizeF(metrics.horizontalAdvance(markup.text), metrics.height()));
@@ -123,9 +124,53 @@ void MarkupPainter::paintOne(QPainter *painter, const Markup &markup, const Shee
         painter->setPen(dashed);
         painter->setBrush(Qt::NoBrush);
         const qreal pad = style.line * 4;
-        painter->drawRect(bounds(markup, scale, style).adjusted(-pad, -pad, pad, pad));
+        painter->drawRect(markupBounds(markup, scale, style).adjusted(-pad, -pad, pad, pad));
         painter->restore();
     }
+}
+
+namespace {
+qreal distanceToSegment(const QPointF &p, const QPointF &a, const QPointF &b) {
+    const QPointF ab = b - a;
+    const qreal length = QPointF::dotProduct(ab, ab);
+    const qreal t = length > 0 ? qBound(0.0, QPointF::dotProduct(p - a, ab) / length, 1.0) : 0;
+    return QLineF(p, a + t * ab).length();
+}
+}
+
+QRectF MarkupPainter::bounds(const Markup &markup, const SheetScale &scale, const QSizeF &sheet) {
+    if (markup.points.isEmpty())
+        return {};
+    return markupBounds(markup, scale, Style::forSheet(sheet));
+}
+
+bool MarkupPainter::hits(const Markup &markup, const QPointF &point, qreal tolerance, const SheetScale &scale,
+                         const QSizeF &sheet) {
+    if (markup.points.isEmpty())
+        return false;
+    const Style style = Style::forSheet(sheet);
+    const qreal slop = qMax(0.0, tolerance);
+    if (markup.type == "cloud") {
+        // The scallops sit outside the rectangle; a stroke around the path is
+        // what was drawn, so the interior stays free for panning.
+        QPainterPathStroker stroker;
+        stroker.setWidth(style.line + slop * 2);
+        stroker.setCapStyle(Qt::RoundCap);
+        stroker.setJoinStyle(Qt::RoundJoin);
+        return stroker.createStroke(cloudPath(QRectF(markup.points[0], markup.points[1]).normalized(), style.scallop))
+            .contains(point);
+    }
+    if (markup.type == "text" || markup.type == "measure") {
+        QRectF box = markupBounds(markup, scale, style);
+        if (markup.type == "text")
+            box = QRectF(markup.points[0], QSizeF(QFontMetricsF(markupFont(style.text)).horizontalAdvance(markup.text),
+                                                  QFontMetricsF(markupFont(style.text)).height()));
+        if (box.adjusted(-slop, -slop, slop, slop).contains(point))
+            return true;
+        if (markup.type != "measure")
+            return false;
+    }
+    return distanceToSegment(point, markup.points[0], markup.points[1]) <= slop + style.line / 2;
 }
 
 void MarkupPainter::paint(QPainter *painter, const QVector<Markup> &markups, const SheetScale &scale,
